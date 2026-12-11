@@ -62,7 +62,7 @@ ADMIN_IDS = [9271907778]
 GROUP_CHAT_ID = -1005962638958
 BACCARAT_GROUP_CHAT_ID = -1005729153039
 
-# Kênh riêng tổng hợp lịch sử các phiên vừa qua (thay ID & link kênh của bạn)
+# Kênh riêng tổng hợp lịch sử các phiên vừa qua
 HISTORY_CHANNEL_ID = -1005673796866
 HISTORY_CHANNEL_URL = "https://t.me/kk88lichsu"
 
@@ -490,4 +490,4 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     f"🌟 **Đặt thành công phiên XX**\n"
                     f"**#{current_session}**\n"
                     f"{choice} {bet_amount:,}\n"
-         
+                    f"Số dư sau khi cược:
