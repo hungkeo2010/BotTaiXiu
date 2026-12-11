@@ -490,4 +490,4 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     f"🌟 **Đặt thành công phiên XX**\n"
                     f"**#{current_session}**\n"
                     f"{choice} {bet_amount:,}\n"
-                    f"Số dư sau khi cược: 
+                    f"Số dư sau khi cược:
