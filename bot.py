@@ -661,8 +661,18 @@ async def taixiu_loop(application):
                 parse_mode="Markdown"
             )
 
-            await asyncio.sleep(45)
+            for remaining in range(45, 0, -1):
+                if remaining in (30, 15, 5):
+                    await application.bot.send_message(
+                        chat_id=GROUP_CHAT_ID,
+                        text=f"⏳ Phiên XX #{current_session} còn **{remaining}s** để đặt cược!"
+                    )
+                await asyncio.sleep(1)
             is_betting_open = False
+            await application.bot.send_message(
+                chat_id=GROUP_CHAT_ID,
+                text=f"🎲 Hết giờ cược phiên XX #{current_session}! Đang tung XX..."
+            )
 
             if forced_dice_result and len(forced_dice_result) == 3:
                 d1, d2, d3 = forced_dice_result
