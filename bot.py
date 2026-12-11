@@ -63,8 +63,8 @@ GROUP_CHAT_ID = -1005962638958
 BACCARAT_GROUP_CHAT_ID = -1005729153039
 
 # Kênh riêng tổng hợp lịch sử các phiên vừa qua (thay ID & link kênh của bạn)
-HISTORY_CHANNEL_ID = -1001234567890
-HISTORY_CHANNEL_URL = "https://t.me/KK88thongbao"
+HISTORY_CHANNEL_ID = -1005673796866
+HISTORY_CHANNEL_URL = "https://t.me/kk88lichsu"
 
 BOT_URL = "https://t.me/kk88game_bot"
 NAP_BOT_USERNAME = "kk88game_bot"
