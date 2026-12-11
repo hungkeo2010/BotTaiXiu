@@ -66,7 +66,7 @@ BACCARAT_GROUP_CHAT_ID = -1005729153039
 HISTORY_CHANNEL_ID = -1001234567890
 HISTORY_CHANNEL_URL = "https://t.me/KK88thongbao"
 
-BOT_URL = "@kk88game_bot"
+BOT_URL = "https://t.me/kk88game_bot"
 NAP_BOT_USERNAME = "kk88game_bot"
 NAP_BOT_URL = f"https://t.me/{NAP_BOT_USERNAME}"
 TAIXIU_ROOM_URL = "https://t.me/kk88chatgame"
@@ -490,3 +490,4 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     f"🌟 **Đặt thành công phiên XX**\n"
                     f"**#{current_session}**\n"
                     f"{choice} {bet_amount:,}\n"
+         
