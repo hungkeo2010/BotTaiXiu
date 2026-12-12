@@ -56,27 +56,22 @@ giftcode_db = {}
 pending_nap = {}
 pending_rut = {}
 
-# --- CẤU HÌNH TOKEN, ID NHÓM/KÊNH & ĐƯỜNG DẪN ---
+# --- CẤU HÌNH TOKEN, ID NHÓM & ĐƯỜNG DẪN ---
 TOKEN = "9211590100:AAE2WQPgs9F9ffejI4FuGgSAPO9WWd_6BKc"
 ADMIN_IDS = [9271907778]
 GROUP_CHAT_ID = -1005962638958
 BACCARAT_GROUP_CHAT_ID = -1005729153039
 
-# Kênh riêng tổng hợp lịch sử các phiên vừa qua
-HISTORY_CHANNEL_ID = -1005673796866
-HISTORY_CHANNEL_URL = "https://t.me/kk88lichsu"
-
-BOT_URL = "https://t.me/kk88game_bot"
+BOT_URL = "https://t.me/sunhitwinroom_bot"
 NAP_BOT_USERNAME = "kk88game_bot"
 NAP_BOT_URL = f"https://t.me/{NAP_BOT_USERNAME}"
 TAIXIU_ROOM_URL = "https://t.me/kk88chatgame"
 BACCARAT_ROOM_URL = "https://t.me/kk88bacarat"
 
-BANK_BIN = "970436"  # VIETCOMBANK
+BANK_BIN = "970423"  # VIETCOMBANK
 BANK_NAME = "VIETCOMBANK"
 BANK_STK = "9327436960"
 BANK_OWNER = "LUC TUAN HUNG"
-
 # Biến toàn cục quản lý phiên Tài Xỉu
 forced_dice_result = None
 current_session = 200598
@@ -142,7 +137,6 @@ def get_user(user_id):
             u["last_bet_date"] = today_str
         if "last_claim_hoancuoc_date" not in u:
             u["last_claim_hoancuoc_date"] = ""
-
         if u["last_bet_date"] != today_str:
             u["yesterday_bet"] = u["today_bet"]
             u["today_bet"] = 0
@@ -180,7 +174,7 @@ def get_main_menu():
 
 def build_open_tx_message(session_id: int) -> str:
     return (
-        f"🐸 **KK88 - TUNG XX 🎲**\n"
+        f"🐸 **KK88 TRI ÂN - TUNG XX 🎲**\n"
         f"🔥 Xin mời đặt cược phiên XX #{session_id} 🔥\n\n"
         f"💲 Min: `100` | Max mỗi bên: `3.000.000`\n\n"
         f"🎯 Cách chơi: Cửa cược số tiền (VD: `T 10k`, `T all`)\n"
@@ -192,38 +186,6 @@ def build_nap_bot_markup() -> InlineKeyboardMarkup:
         [InlineKeyboardButton(f"💳 Nạp tiền tại @{NAP_BOT_USERNAME}", url=NAP_BOT_URL)]
     ])
 
-def build_history_channel_markup() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup([
-        [InlineKeyboardButton("📜 Xem kênh Lịch sử phiên", url=HISTORY_CHANNEL_URL)]
-    ])
-
-def build_session_result_markup() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup([
-        [
-            InlineKeyboardButton("💳 Nạp tiền", url=NAP_BOT_URL),
-            InlineKeyboardButton("📜 Lịch sử phiên", callback_data="lich_su_phien")
-        ]
-    ])
-
-def format_channel_session_message(session_id: int, d1: int, d2: int, d3: int, tx_label: str, cl_label: str, time_str: str) -> str:
-    tx_dot = "🔵" if tx_label == "TÀI" else "🔴"
-    cl_dot = "⚪" if cl_label == "CHẴN" else "⚫"
-    return (
-        f"🎲 Kết quả phiên {session_id} 🎲\n"
-        f"{d1} {d2} {d3} 👉 {tx_label} {cl_label} {tx_dot} {cl_dot}\n"
-        f"🕒 {time_str}"
-    )
-
-async def publish_session_to_history_channel(application, session_id: int, d1: int, d2: int, d3: int, tx_label: str, cl_label: str):
-    if not HISTORY_CHANNEL_ID:
-        return
-    now_str = datetime.now().strftime("%H:%M")
-    channel_msg = format_channel_session_message(session_id, d1, d2, d3, tx_label, cl_label, now_str)
-    try:
-        await application.bot.send_message(chat_id=HISTORY_CHANNEL_ID, text=channel_msg)
-    except Exception as e:
-        logging.error(f"Lỗi gửi kết quả phiên #{session_id} lên kênh lịch sử: {e}")
-
 async def _notify_admins_nap(context: ContextTypes.DEFAULT_TYPE, user_id: int, amount: int, magd: str):
     for admin_id in ADMIN_IDS:
         try:
@@ -234,7 +196,6 @@ async def _notify_admins_nap(context: ContextTypes.DEFAULT_TYPE, user_id: int, a
             )
         except Exception as e:
             logging.error(f"Lỗi gửi thông báo nạp cho admin {admin_id}: {e}")
-
 async def gui_thong_tin_nap(message_target, context: ContextTypes.DEFAULT_TYPE, user_id: int, amount: int):
     magd = str(random.randint(100000, 999999))
     pending_nap[magd] = {"user_id": user_id, "amount": amount}
@@ -255,7 +216,7 @@ async def gui_thong_tin_nap(message_target, context: ContextTypes.DEFAULT_TYPE, 
         f"Cách nạp: **BANK**\n"
         f"🏦 Ngân hàng: **{BANK_NAME}**\n"
         f"💳 Số TK: **{BANK_STK}**\n"
-        f"👤 Tên TK: **{BANK_OWNER}**\n"
+        f"👤 Chủ TK: **{BANK_OWNER}**\n"
         f"📝 Nội dung chuyển khoản:\n`{noi_dung_ck}`\n\n"
         f"⏳ Đơn sẽ hết hạn sau **10 phút**, vui lòng thanh toán trong thời gian này.\n\n"
         f"✅ Sau khi chuyển khoản thành công 3p chưa nhận được tiền liên hệ hỗ trợ bên dưới."
@@ -377,7 +338,6 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             if active_doors_count > 2 and current_user_bac_bets[choice] == 0:
                 await update.message.reply_text("❌ Mỗi phiên chỉ được đặt tối đa **2 cửa** trong C / P / H!", parse_mode="Markdown")
                 return
-
             if user["balance"] < bet_amount:
                 await update.message.reply_text("❌ Số dư tài khoản không đủ để đặt cược số tiền này!", parse_mode="Markdown")
                 return
@@ -433,7 +393,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     await update.message.reply_text("❌ Bạn đã đặt cửa LẺ rồi, không thể đặt thêm CHẴN trong phiên này!", parse_mode="Markdown")
                     return
                 if choice == "L" and current_user_bets.get("C", 0) > 0:
-                    await update.message.reply_text("❌ Bạn đã đặt cửa CHẴN rồi, không thể đặt thêm LẺ trong phiên này!", parse_mode="Markdown")
+                    await update.message.reply_text('❌ Bạn đã đặt cửa CHẴN rồi, không thể đặt thêm LẺ trong phiên này!', parse_mode="Markdown')
                     return
 
             if amount_str in ["max", "all"]:
@@ -584,66 +544,8 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.callback_query
-    if not query:
-        return
-
-    data = query.data
-    user_id = query.from_user.id
-    user = get_user(user_id)
-
-    if data == "nap_tien":
-        await query.message.reply_text(
-            f"💳 Vui lòng vào **@{NAP_BOT_USERNAME}** để thực hiện nạp tiền:\n👉 {NAP_BOT_URL}",
-            parse_mode="Markdown",
-            reply_markup=build_nap_bot_markup()
-        )
-        await query.answer()
-        return
-
-    if data == "lich_su_phien":
-        recent = history_sessions[-10:]
-        recent_lines = "\n".join(
-            f"• #{s['session']} | {s['d1']} {s['d2']} {s['d3']} | {s['tx']} {s['cl']} ({s['time']})" 
-            for s in reversed(recent)
-        ) if recent else "Chưa có phiên nào được lưu trong bộ nhớ hiện tại."
-        await query.message.reply_text(
-            f"📜 **LỊCH SỬ XÚC XẮC**\n\n"
-            f"Kênh tổng hợp đầy đủ các phiên vừa qua:\n👉 {HISTORY_CHANNEL_URL}\n\n"
-            f"**10 phiên gần nhất:**\n{recent_lines}",
-            parse_mode="Markdown",
-            reply_markup=build_history_channel_markup()
-        )
-        await query.answer()
-        return
-
-    if data == "ls_nap":
-        items = user.get("history_nap", [])
-        msg = "📈 **LỊCH SỬ NẠP**\n" + ("\n".join(str(x) for x in items[-10:]) if items else "Chưa có giao dịch.")
-    elif data == "ls_rut":
-        items = user.get("history_rut", [])
-        msg = "📉 **LỊCH SỬ RÚT**\n" + ("\n".join(str(x) for x in items[-10:]) if items else "Chưa có giao dịch.")
-    elif data == "ls_choi":
-        items = user.get("history_choi", [])
-        msg = "📊 **LỊCH SỬ CHƠI**\n" + ("\n".join(str(x) for x in items[-10:]) if items else "Chưa có lượt chơi.")
-    elif data == "vip_info":
-        update_vip(user)
-        msg = f"👑 **THÔNG TIN VIP**\nCấp hiện tại: {user['vip_level']}\nĐiểm VIP: {user['vip_points']}"
-    elif data in ["nhap_gc", "mua_gc"]:
-        msg = "🎁 Vui lòng liên hệ hỗ trợ để nhận/mua giftcode."
-    elif data in ["hc_ngay", "hc_tuan", "ht_ngay", "ht_tuan"]:
-        msg = "💰 Chức năng hoàn cược/hoàn thua đang được đồng bộ."
-    elif data == "ho_tro":
-        msg = f"🎧 Hỗ trợ trực tiếp tại: {TAIXIU_ROOM_URL}"
-    else:
-        msg = "ℹ️ Đã ghi nhận thao tác."
-
-    await query.answer()
-    await query.message.reply_text(msg, parse_mode="Markdown")
-
 async def taixiu_loop(application):
-    global is_loop_running, is_betting_open, current_session, session_bets, user_session_bets, user_session_total_bet, huvang_pool, forced_dice_result, history_sessions
+    global is_loop_running, is_betting_open, current_session, session_bets, user_session_bets, user_session_total_bet, huvang_pool, forced_dice_result
     if is_loop_running:
         return
     is_loop_running = True
@@ -661,18 +563,8 @@ async def taixiu_loop(application):
                 parse_mode="Markdown"
             )
 
-            for remaining in range(45, 0, -1):
-                if remaining in (30, 15, 5):
-                    await application.bot.send_message(
-                        chat_id=GROUP_CHAT_ID,
-                        text=f"⏳ Phiên XX #{current_session} còn **{remaining}s** để đặt cược!"
-                    )
-                await asyncio.sleep(1)
+            await asyncio.sleep(45)
             is_betting_open = False
-            await application.bot.send_message(
-                chat_id=GROUP_CHAT_ID,
-                text=f"🎲 Hết giờ cược phiên XX #{current_session}! Đang tung XX..."
-            )
 
             if forced_dice_result and len(forced_dice_result) == 3:
                 d1, d2, d3 = forced_dice_result
@@ -684,20 +576,6 @@ async def taixiu_loop(application):
             tx_label = "TÀI" if total >= 11 else "XỈU"
             cl_label = "CHẴN" if total % 2 == 0 else "LẺ"
             huvang_pool += 132
-            now_str = datetime.now().strftime("%H:%M")
-
-            history_sessions.append({
-                "session": current_session,
-                "d1": d1,
-                "d2": d2,
-                "d3": d3,
-                "total": total,
-                "tx": tx_label,
-                "cl": cl_label,
-                "time": now_str
-            })
-            if len(history_sessions) > 200:
-                history_sessions = history_sessions[-200:]
 
             result_text = (
                 f"🎉 Kết quả XX phiên #{current_session}\n\n"
@@ -707,12 +585,7 @@ async def taixiu_loop(application):
             )
             await application.bot.send_message(
                 chat_id=GROUP_CHAT_ID,
-                text=result_text,
-                reply_markup=build_session_result_markup()
-            )
-
-            await publish_session_to_history_channel(
-                application, current_session, d1, d2, d3, tx_label, cl_label
+                text=result_text
             )
 
             current_session += 1
@@ -729,7 +602,6 @@ def main():
     app_bot.add_handler(CommandHandler("start", start))
     app_bot.add_handler(CommandHandler("sodu", sodu_command))
     app_bot.add_handler(CommandHandler("nap", nap_command))
-    app_bot.add_handler(CallbackQueryHandler(handle_callback))
     app_bot.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
     app_bot.run_polling(drop_pending_updates=True)
 
