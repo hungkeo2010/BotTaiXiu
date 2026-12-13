@@ -2564,3 +2564,37 @@ if __name__ == "__main__":
         run_once_poll()
     else:
         run_forever()
+import os
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+
+class _HealthHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-type", "text/plain; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(b"OK")
+
+    def log_message(self, format, *args):
+        return
+
+
+def _start_web_server() -> None:
+    port = int(os.environ.get("PORT", "10000"))
+    server = HTTPServer(("0.0.0.0", port), _HealthHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+
+if __name__ == "__main__":
+    _start_web_server()
+    if len(sys.argv) > 1 and sys.argv[1] == "tick":
+        d = load_data()
+        tick_tx_scheduler(d)
+        save_data(d)
+    elif len(sys.argv) > 1 and sys.argv[1] == "once":
+        run_once_poll()
+    else:
+        run_forever()
+
