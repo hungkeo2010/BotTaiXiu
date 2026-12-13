@@ -144,44 +144,70 @@ def _fmt_top_k(val: int) -> str:
 def load_data() -> dict:
     if not os.path.exists(DATA_FILE):
         return {
-            "users": {}, "deposits": {}, "withdraws": {},
+            "users": {}, "deposits": {}, "withdraws": {}, "giftcodes": {},
             "tx": {
                 "session": 228081, "bets": [], "history": [], "pot": 500_000,
                 "phase": "idle", "round_start_ts": 0, "cai_end_ts": 0,
                 "cai": None, "lucky_number": None, "lucky_reward": 0, "lucky_claimed_by": [],
+                "rig_mode": None,
             },
         }
     with open(DATA_FILE, "r", encoding="utf-8") as f:
         try:
             d = json.load(f)
             if isinstance(d, dict):
+                d.setdefault("giftcodes", {})
                 return d
         except Exception:
             pass
-    return {"users": {}, "deposits": {}, "withdraws": {}, "tx": {}}
+    return {"users": {}, "deposits": {}, "withdraws": {}, "giftcodes": {}, "tx": {}}
 
 
 def save_data(data: dict) -> None:
     with open(DATA_FILE, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
-def send_message(chat_id, text: str) -> None:
+
+
+def send_message(chat_id, text: str) -> dict | None:
     if not BOT_TOKEN or BOT_TOKEN == "DAN_TOKEN_BOT_CUA_BAN_VAO_DAY":
+        return None
+    try:
+        r = requests.post(
+            f"{BASE_URL}/sendMessage",
+            json={"chat_id": chat_id, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True},
+            timeout=15,
+        )
+        if r.ok:
+            return r.json().get("result")
+    except Exception:
+        pass
+    return None
+
+
+def edit_message_text(chat_id, message_id, text: str) -> None:
+    if not BOT_TOKEN or BOT_TOKEN == "DAN_TOKEN_BOT_CUA_BAN_VAO_DAY" or not message_id:
         return
     try:
         requests.post(
-            f"{BASE_URL}/sendMessage",
-            json={"chat_id": chat_id, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True},
+            f"{BASE_URL}/editMessageText",
+            json={
+                "chat_id": chat_id,
+                "message_id": message_id,
+                "text": text,
+                "parse_mode": "HTML",
+                "disable_web_page_preview": True,
+            },
             timeout=15,
         )
     except Exception:
         pass
 
 
-def send_message_markup(chat_id, text: str, reply_markup: dict) -> None:
+def send_message_markup(chat_id, text: str, reply_markup: dict) -> dict | None:
     if not BOT_TOKEN or BOT_TOKEN == "DAN_TOKEN_BOT_CUA_BAN_VAO_DAY":
-        return
+        return None
     try:
-        requests.post(
+        r = requests.post(
             f"{BASE_URL}/sendMessage",
             json={
                 "chat_id": chat_id, "text": text, "parse_mode": "HTML",
@@ -189,8 +215,11 @@ def send_message_markup(chat_id, text: str, reply_markup: dict) -> None:
             },
             timeout=15,
         )
+        if r.ok:
+            return r.json().get("result")
     except Exception:
         pass
+    return None
 
 
 def answer_callback(callback_id: str | None, text: str = "") -> None:
@@ -252,6 +281,7 @@ def ensure_user_fields(user: dict, user_obj: dict | None = None) -> dict:
     user.setdefault("total_withdraw", 0)
     user.setdefault("win_streak", 0)
     user.setdefault("lose_streak", 0)
+    user.setdefault("tan_thu_unlocked", True)
     user.setdefault("stat_date", today_str)
     if user.get("stat_date") != today_str:
         user["bet_today"] = 0
@@ -339,6 +369,124 @@ def record_group_interaction(data: dict, chat_type: str, uid: str, user: dict, t
         return
     user["last_chat_text"] = clean
     user["chat_msg_today"] = int(user.get("chat_msg_today", 0)) + 1
+
+
+def handle_mua_code(data: dict, chat_id, uid: str, user: dict, args: list[str]) -> None:
+    ensure_user_fields(user)
+    if not args:
+        send_message(
+            chat_id,
+            "🎟 <b>MUA GIFTCODE</b>\n"
+            "• Cú pháp: <code>mua code [số tiền]</code> hoặc <code>/muacode [số tiền]</code>\n"
+            "• Ví dụ: <code>mua code 20000</code>",
+        )
+        return
+    raw_amt = args[0].replace(".", "").replace(",", "").strip()
+    if not raw_amt.isdigit() or int(raw_amt) < 1_000:
+        send_message(chat_id, "❌ Mệnh giá giftcode tối thiểu là <b>1.000đ</b>.")
+        return
+    price = int(raw_amt)
+    bal = int(user.get("balance", 0))
+    if bal < price:
+        send_message(chat_id, f"❌ Số dư không đủ để mua code <b>{_fmt_vnd(price)}</b>! Hiện có: <b>{_fmt_dot(bal)}</b>.")
+        return
+
+    user["balance"] = bal - price
+    codes = data.setdefault("giftcodes", {})
+    while True:
+        code_str = "KK88-" + "".join(random.choices("ABCDEFGHJKLMNPQRSTUVWXYZ23456789", k=8))
+        if code_str not in codes:
+            break
+
+    codes[code_str] = {
+        "code": code_str,
+        "amount": price,
+        "max_uses": 1,
+        "used_by": [],
+        "created_by": uid,
+        "created_at": datetime.now(VN_TZ).strftime("%d/%m/%Y %H:%M:%S"),
+    }
+    save_data(data)
+    send_message(
+        chat_id,
+        f"🎟 <b>Mua Giftcode thành công!</b>\n"
+        f"• Mã code: <code>{code_str}</code>\n"
+        f"• Giá trị: <b>{_fmt_vnd(price)}</b>\n"
+        f"• Số dư còn lại: <b>{_fmt_dot(user['balance'])}</b>\n\n"
+        f"💡 Nhập bằng: <code>nhap code {code_str}</code> hoặc <code>/giftcode {code_str}</code>",
+    )
+
+
+def handle_nhap_code(data: dict, chat_id, uid: str, user: dict, args: list[str]) -> None:
+    ensure_user_fields(user)
+    if not args:
+        send_message(
+            chat_id,
+            "🎁 <b>NHẬP GIFTCODE</b>\n"
+            "• Cú pháp: <code>nhap code [mã]</code> hoặc <code>/giftcode [mã]</code>",
+        )
+        return
+    code_str = args[0].strip().upper()
+    codes = data.setdefault("giftcodes", {})
+    gc = codes.get(code_str)
+    if not isinstance(gc, dict):
+        send_message(chat_id, "❌ Mã giftcode không tồn tại.")
+        return
+
+    used_by = gc.setdefault("used_by", [])
+    max_uses = int(gc.get("max_uses", 1))
+    if uid in used_by:
+        send_message(chat_id, "❌ Bạn đã sử dụng mã giftcode này rồi.")
+        return
+    if len(used_by) >= max_uses:
+        send_message(chat_id, "❌ Mã giftcode này đã hết lượt sử dụng.")
+        return
+
+    reward = int(gc.get("amount", 0))
+    used_by.append(uid)
+    user["balance"] = int(user.get("balance", 0)) + reward
+    save_data(data)
+    send_message(
+        chat_id,
+        f"🎉 <b>Nhập Giftcode thành công!</b>\n"
+        f"• Mã: <code>{code_str}</code>\n"
+        f"• Nhận thưởng: +<b>{_fmt_vnd(reward)}</b>\n"
+        f"• Số dư hiện tại: <b>{_fmt_dot(user['balance'])}</b>",
+    )
+
+
+def handle_tao_code(data: dict, chat_id, user_obj: dict, args: list[str]) -> None:
+    if not is_admin(user_obj):
+        return
+    if len(args) < 2:
+        send_message(chat_id, "❌ Cú pháp: <code>/taocode [mã] [tiền] [số_lượt=1]</code>")
+        return
+    code_str = args[0].strip().upper()
+    raw_amt = args[1].replace(".", "").replace(",", "").strip()
+    if not raw_amt.isdigit() or int(raw_amt) <= 0:
+        send_message(chat_id, "❌ Số tiền giftcode không hợp lệ.")
+        return
+    max_uses = 1
+    if len(args) >= 3 and args[2].strip().isdigit() and int(args[2].strip()) > 0:
+        max_uses = int(args[2].strip())
+
+    codes = data.setdefault("giftcodes", {})
+    codes[code_str] = {
+        "code": code_str,
+        "amount": int(raw_amt),
+        "max_uses": max_uses,
+        "used_by": [],
+        "created_by": str(user_obj.get("id", "")),
+        "created_at": datetime.now(VN_TZ).strftime("%d/%m/%Y %H:%M:%S"),
+    }
+    save_data(data)
+    send_message(
+        chat_id,
+        f"✅ <b>Đã tạo Giftcode thành công!</b>\n"
+        f"• Mã: <code>{code_str}</code>\n"
+        f"• Giá trị: <b>{_fmt_vnd(int(raw_amt))}</b>\n"
+        f"• Số lượt: <b>{max_uses}</b>",
+    )
 def send_start_menu(chat_id, uid: str, user: dict) -> None:
     ensure_user_fields(user)
     send_message(
@@ -394,6 +542,9 @@ def send_help(chat_id) -> None:
         "• <code>TC/CT/TL/LT/XC/CX/XL/LX [tiền]</code> — Xiên x3\n"
         "• <code>D1 [mặt] [tiền]</code> | <code>D2 [2 mặt] [tiền]</code> | <code>D3 [tổng] [tiền]</code>\n"
         "• <code>/lamcai [tiền]</code> | <code>/nhanthuong</code>\n\n"
+        "<b>🎟 GIFTCODE</b>\n"
+        "• <code>mua code [tiền]</code> / <code>/muacode [tiền]</code>\n"
+        "• <code>nhap code [mã]</code> / <code>/giftcode [mã]</code>\n\n"
         "<b>🎮 MINI-GAME &amp; PHÒNG SOLO</b>\n"
         "• <code>XXC/XXL/XXT [tiền]</code> — Xúc xắc nhanh\n"
         "• <code>BAU CUA [mặt] [tiền]</code> hoặc <code>[MẶT] [tiền]</code> — Bầu cua\n"
@@ -408,6 +559,8 @@ def send_help(chat_id) -> None:
         "• <code>/ref</code> | <code>/help</code>"
     )
     send_message(chat_id, help_text)
+
+
 def build_vietqr_url(amount: int, memo: str) -> str:
     acc_name = urllib.parse.quote(BANK_HOLDER)
     add_info = urllib.parse.quote(memo)
@@ -614,10 +767,144 @@ def handle_rut(data: dict, chat_id, uid: str, user: dict, args: list[str]) -> No
 
 
 def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: list[str]) -> bool:
-    if cmd not in ("/duyet", "/tuchoi", "/duyetrut", "/tuchoirut"):
+    admin_cmds = (
+        "/duyet", "/tuchoi", "/duyetrut", "/tuchoirut",
+        "/taocode", "/themvong", "/mokhoatanthu", "/themtanthu", "/chinhxx", "/checkid",
+    )
+    if cmd not in admin_cmds:
         return False
     if not is_admin(user_obj):
         return True
+
+    if cmd == "/taocode":
+        handle_tao_code(data, chat_id, user_obj, args)
+        return True
+
+    if cmd == "/chinhxx":
+        tx = ensure_tx(data)
+        if not args:
+            cur = tx.get("rig_mode")
+            send_message(
+                chat_id,
+                f"🎲 Trạng thái chỉnh XX hiện tại: <b>{cur or 'Tắt (ngẫu nhiên)'}</b>\n"
+                "• Bật theo 3 số: <code>/chinhxx 1 2 3</code> hoặc <code>/chinhxx 123</code>\n"
+                "• Bật theo cửa: <code>/chinhxx t</code> | <code>x</code> | <code>c</code> | <code>l</code>\n"
+                "• Tắt chỉnh: <code>/chinhxx off</code>",
+            )
+            return True
+
+        joined = "".join(args).strip().lower()
+        if joined in ("off", "tat", "reset", "none", "0"):
+            tx["rig_mode"] = None
+            save_data(data)
+            send_message(chat_id, "✅ Đã tắt chế độ chỉnh xúc xắc 100%, quay về ngẫu nhiên.")
+            return True
+
+        if len(args) >= 3 and all(a.strip() in {"1", "2", "3", "4", "5", "6"} for a in args[:3]):
+            dice_vals = [int(args[0]), int(args[1]), int(args[2])]
+            tx["rig_mode"] = {"type": "dice", "dice": dice_vals}
+            save_data(data)
+            send_message(chat_id, f"✅ Đã bật chỉnh XX 100% ra bộ: <b>{' '.join(str(x) for x in dice_vals)}</b> (tổng {sum(dice_vals)}).")
+            return True
+
+        if len(joined) == 3 and all(ch in "123456" for ch in joined):
+            dice_vals = [int(ch) for ch in joined]
+            tx["rig_mode"] = {"type": "dice", "dice": dice_vals}
+            save_data(data)
+            send_message(chat_id, f"✅ Đã bật chỉnh XX 100% ra bộ: <b>{' '.join(str(x) for x in dice_vals)}</b> (tổng {sum(dice_vals)}).")
+            return True
+
+        mode_map = {"t": "T", "tai": "T", "x": "X", "xiu": "X", "c": "C", "chan": "C", "l": "L", "le": "L"}
+        if joined in mode_map:
+            tx["rig_mode"] = {"type": "side", "side": mode_map[joined]}
+            save_data(data)
+            send_message(chat_id, f"✅ Đã bật chỉnh XX 100% cửa: <b>{mode_map[joined]}</b>.")
+            return True
+
+        send_message(chat_id, "❌ Cú pháp không hợp lệ! Dùng: <code>/chinhxx 4 5 6</code>, <code>/chinhxx t</code> hoặc <code>/chinhxx off</code>.")
+        return True
+
+    if cmd == "/checkid":
+        if not args:
+            send_message(chat_id, "❌ Cú pháp: <code>/checkid [user_id]</code>")
+            return True
+        target_id = args[0].strip()
+        target_user = data.setdefault("users", {}).get(target_id)
+        if not isinstance(target_user, dict):
+            send_message(chat_id, f"❌ Không tìm thấy người dùng có ID <code>{target_id}</code>.")
+            return True
+        ensure_user_fields(target_user)
+        bank = target_user.get("bank") if isinstance(target_user.get("bank"), dict) else {}
+        bank_info = f"{bank.get('bank_name', '')} - <code>{bank.get('stk', '')}</code> ({bank.get('holder', '')})" if bank.get("stk") else "Chưa cài"
+        send_message(
+            chat_id,
+            f"🔎 <b>THÔNG TIN ID <code>{target_id}</code></b>\n"
+            f"• Tên: <b>{target_user.get('name', 'Người chơi')}</b> ({target_user.get('username', '')})\n"
+            f"• Số dư: <b>{_fmt_dot(target_user.get('balance', 0))}</b>\n"
+            f"• Vòng cược: <b>{_fmt_dot(target_user.get('withdraw_wagered', 0))}</b> / <b>{_fmt_dot(target_user.get('withdraw_target', 0))}</b>\n"
+            f"• Tổng nạp / rút: <b>{_fmt_dot(target_user.get('total_deposit', 0))}</b> / <b>{_fmt_dot(target_user.get('total_withdraw', 0))}</b>\n"
+            f"• Trạng thái tân thủ: <b>{'Đang mở' if target_user.get('tan_thu_unlocked', True) else 'Đã khóa'}</b>\n"
+            f"• Bank rút: {bank_info}",
+        )
+        return True
+
+    if cmd == "/themvong":
+        if len(args) < 2:
+            send_message(chat_id, "❌ Cú pháp: <code>/themvong [user_id] [số_tiền_vòng_cược]</code>")
+            return True
+        target_id = args[0].strip()
+        raw_amt = args[1].replace(".", "").replace(",", "").strip()
+        if not raw_amt.isdigit():
+            send_message(chat_id, "❌ Số vòng cược không hợp lệ.")
+            return True
+        target_user = data.setdefault("users", {}).get(target_id)
+        if not isinstance(target_user, dict):
+            send_message(chat_id, f"❌ Không tìm thấy người dùng có ID <code>{target_id}</code>.")
+            return True
+        ensure_user_fields(target_user)
+        add_req = int(raw_amt)
+        target_user["withdraw_target"] = int(target_user.get("withdraw_target", 0)) + add_req
+        save_data(data)
+        send_message(chat_id, f"✅ Đã cộng thêm <b>{_fmt_dot(add_req)}</b> mốc vòng cược cho ID <code>{target_id}</code>.")
+        return True
+
+    if cmd == "/mokhoatanthu":
+        if not args:
+            send_message(chat_id, "❌ Cú pháp: <code>/mokhoatanthu [user_id]</code>")
+            return True
+        target_id = args[0].strip()
+        target_user = data.setdefault("users", {}).get(target_id)
+        if not isinstance(target_user, dict):
+            send_message(chat_id, f"❌ Không tìm thấy người dùng có ID <code>{target_id}</code>.")
+            return True
+        ensure_user_fields(target_user)
+        target_user["tan_thu_unlocked"] = True
+        save_data(data)
+        send_message(chat_id, f"✅ Đã mở khóa tân thủ cho ID <code>{target_id}</code>.")
+        return True
+
+    if cmd == "/themtanthu":
+        if len(args) < 2:
+            send_message(chat_id, "❌ Cú pháp: <code>/themtanthu [user_id] [số_tiền]</code>")
+            return True
+        target_id = args[0].strip()
+        raw_amt = args[1].replace(".", "").replace(",", "").strip()
+        if not raw_amt.isdigit() or int(raw_amt) <= 0:
+            send_message(chat_id, "❌ Số tiền tân thủ không hợp lệ.")
+            return True
+        target_user = data.setdefault("users", {}).get(target_id)
+        if not isinstance(target_user, dict):
+            send_message(chat_id, f"❌ Không tìm thấy người dùng có ID <code>{target_id}</code>.")
+            return True
+        ensure_user_fields(target_user)
+        bonus = int(raw_amt)
+        target_user["balance"] = int(target_user.get("balance", 0)) + bonus
+        target_user["tan_thu_unlocked"] = True
+        save_data(data)
+        send_message(chat_id, f"✅ Đã cộng <b>{_fmt_vnd(bonus)}</b> tiền tân thủ cho ID <code>{target_id}</code>.")
+        send_message(target_id, f"🎁 Bạn nhận được <b>{_fmt_vnd(bonus)}</b> quà tân thủ từ Admin!")
+        return True
+
     if not args:
         send_message(chat_id, f"❌ Cú pháp: <code>{cmd} [mã]</code>")
         return True
@@ -641,28 +928,7 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
             save_data(data)
             send_message(chat_id, f"✅ Đã duyệt nạp <code>{code}</code>.")
         else:
-            dep["status"] = "rejected"
-            save_data(data)
-            send_message(chat_id, f"🚫 Đã từ chối nạp <code>{code}</code>.")
-        return True
-
-    if cmd in ("/duyetrut", "/tuchoirut"):
-        wd = data.setdefault("withdraws", {}).get(code)
-        if not wd or wd.get("status") != "pending":
-            send_message(chat_id, "❌ Không tìm thấy đơn rút chờ duyệt.")
-            return True
-        target_user = users.get(str(wd.get("uid")))
-        amt = int(wd.get("amount", 0))
-        if cmd == "/duyetrut":
-            wd["status"] = "approved"
-            if isinstance(target_user, dict):
-                ensure_user_fields(target_user)
-                target_user["total_withdraw"] = int(target_user.get("total_withdraw", 0)) + amt
-                send_message(wd["uid"], f"✅ Đơn rút <code>{code}</code> đã duyệt!")
-            save_data(data)
-            send_message(chat_id, f"✅ Đã duyệt rút <code>{code}</code>.")
-        else:
-            wd["status"] = "rejected"
+   wd["status"] = "rejected"
             if isinstance(target_user, dict):
                 ensure_user_fields(target_user)
                 target_user["balance"] = int(target_user.get("balance", 0)) + amt
@@ -670,6 +936,7 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
             save_data(data)
             send_message(chat_id, f"🚫 Đã từ chối rút <code>{code}</code>.")
         return True
+
     return False
 def _mask_uid(uid_str: str) -> str:
     s = str(uid_str).strip()
@@ -825,6 +1092,7 @@ def ensure_tx(data: dict) -> dict:
     tx.setdefault("lucky_number", None)
     tx.setdefault("lucky_reward", 0)
     tx.setdefault("lucky_claimed_by", [])
+    tx.setdefault("rig_mode", None)
     return tx
 
 
@@ -853,12 +1121,76 @@ def _parse_tx_amount(token: str, balance: int) -> int | None:
     return int(cleaned) if cleaned.isdigit() else None
 
 
+def _pick_rigged_dice(rig_mode: dict | None) -> list[int] | None:
+    if not isinstance(rig_mode, dict):
+        return None
+    rtype = rig_mode.get("type")
+    if rtype == "dice":
+        vals = rig_mode.get("dice")
+        if isinstance(vals, list) and len(vals) == 3 and all(int(x) in range(1, 7) for x in vals):
+            return [int(x) for x in vals]
+    elif rtype == "side":
+        side = str(rig_mode.get("side", "")).upper()
+        candidates = []
+        for a in range(1, 7):
+            for b in range(1, 7):
+                for c in range(1, 7):
+                    s = a + b + c
+                    if side == "T" and s >= 11:
+                        candidates.append([a, b, c])
+                    elif side == "X" and s <= 10:
+                        candidates.append([a, b, c])
+                    elif side == "C" and (s % 2 == 0):
+                        candidates.append([a, b, c])
+                    elif side == "L" and (s % 2 == 1):
+                        candidates.append([a, b, c])
+        if candidates:
+            return random.choice(candidates)
+    return None
+
+
+def _roll_dice_with_motion(chat_id, session_id: int, rig_mode: dict | None) -> list[int]:
+    rigged = _pick_rigged_dice(rig_mode)
+    anim_msg = send_message(chat_id, f"🎲 <b>{TX_BRAND_HEADER}</b>\n🌪 Đang lắc bát phiên <b>#{session_id}</b>... [ 🎲 🎲 🎲 ]")
+    msg_id = anim_msg.get("message_id") if isinstance(anim_msg, dict) else None
+
+    frames = [
+        "🌪 Đang lắc bát phiên <b>#{s}</b>... <code>[ 🎲 🎲 🎲 ]</code>",
+        "⚡ Xúc xắc đang xoay... <code>[ {a} 🎲 🎲 ]</code>",
+        "🔥 Sắp mở bát phiên <b>#{s}</b>... <code>[ {a} {b} 🎲 ]</code>",
+    ]
+    d1_preview = rigged[0] if rigged else random.randint(1, 6)
+    d2_preview = rigged[1] if rigged else random.randint(1, 6)
+    if msg_id:
+        for idx, tpl in enumerate(frames):
+            edit_message_text(
+                chat_id,
+                msg_id,
+                f"🎲 <b>{TX_BRAND_HEADER}</b>\n" + tpl.format(s=session_id, a=d1_preview, b=d2_preview),
+            )
+            if idx < len(frames) - 1:
+                time.sleep(0.5)
+
+    if rigged:
+        dice = rigged
+        if msg_id:
+            edit_message_text(
+                chat_id,
+                msg_id,
+                f"🎲 <b>{TX_BRAND_HEADER}</b>\n✨ Chốt mặt xúc xắc phiên <b>#{session_id}</b>: <code>[ {' '.join(str(x) for x in dice)} ]</code>",
+            )
+        return dice
+
+    return [send_dice_value(chat_id, "🎲"), send_dice_value(chat_id, "🎲"), send_dice_value(chat_id, "🎲")]
+
+
 def start_new_tx_round(data: dict, chat_id) -> None:
     tx = ensure_tx(data)
     now_ts = int(time.time())
     session_id = int(tx["session"])
     tx["phase"] = "betting"
     tx["round_start_ts"] = now_ts
+    tx["announced_marks"] = []
     tx["bets"] = []
     tx["cai"] = None
     tx["lucky_number"] = None
@@ -1020,7 +1352,7 @@ def settle_tx_and_open_cai(data: dict, chat_id) -> None:
     )
     send_message(chat_id, f"💥 <b>Bắt đầu tung XX phiên #{session_id}</b> — <i>{TX_BRAND_HEADER}</i>")
 
-    dice = [send_dice_value(chat_id, "🎲"), send_dice_value(chat_id, "🎲"), send_dice_value(chat_id, "🎲")]
+    dice = _roll_dice_with_motion(chat_id, session_id, tx.get("rig_mode"))
     total = sum(dice)
     verdict = "TÀI" if total >= 11 else "XỈU"
     parity = "LẺ" if (total % 2 == 1) else "CHẴN"
@@ -1328,11 +1660,9 @@ def tick_tx_scheduler(data: dict) -> None:
                 trigger_at = ROUND_DURATION_SEC - mark
                 if trigger_at >= 0 and elapsed >= trigger_at and mark not in announced:
                     announced.append(mark)
-                        _send_tx_countdown_mark(data, GROUP_CHAT_ID, mark) 
-if elapsed >= ROUND_DURATION_SEC:            
-
-  settle_tx_and_open_cai(data,   GROUP_CHAT_ID)
-
+                    _send_tx_countdown_mark(data, GROUP_CHAT_ID, mark)
+            if elapsed >= ROUND_DURATION_SEC:
+                settle_tx_and_open_cai(data, GROUP_CHAT_ID)
     elif phase == "cai_window":
         end_ts = int(tx.get("cai_end_ts", 0))
         if end_ts > 0 and now_ts >= end_ts:
@@ -1459,6 +1789,16 @@ def handle_message(msg: dict, data: dict) -> None:
         send_help(chat_id)
         return
 
+    if lower.startswith("mua code") or lower.startswith("muacode"):
+        raw_rest = re.sub(r"^(?:mua\s*code|muacode)\b", "", text, flags=re.IGNORECASE).strip()
+        handle_mua_code(data, chat_id, uid, user, raw_rest.split() if raw_rest else [])
+        return
+
+    if lower.startswith("nhap code") or lower.startswith("nhapcode"):
+        raw_rest = re.sub(r"^(?:nhap\s*code|nhapcode)\b", "", text, flags=re.IGNORECASE).strip()
+        handle_nhap_code(data, chat_id, uid, user, raw_rest.split() if raw_rest else [])
+        return
+
     if text.startswith("/"):
         parts = text.split()
         cmd = parts[0].lower().split("@")[0]
@@ -1487,6 +1827,13 @@ def handle_message(msg: dict, data: dict) -> None:
         if cmd == "/ref":
             send_referral_menu(chat_id, uid, user)
             return
+        if cmd == "/muacode":
+            handle_mua_code(data, chat_id, uid, user, args)
+            return
+        if cmd in ("/giftcode", "/nhapcode", "/code"):
+            handle_nhapcode", "/code"):
+handle_nhap_code(data, chat_id, uid, user, args)
+            return
         if cmd == "/nap":
             if not args:
                 send_deposit_menu(chat_id)
@@ -1503,10 +1850,7 @@ def handle_message(msg: dict, data: dict) -> None:
         if cmd == "/caidatbank":
             handle_caidatbank(data, chat_id, uid, user, args)
             return
-        if cmd == "/lamcai":
-            handle_lamcai(data, chat_id, uid, user, args)
-            return
-        if cmd == "/nhanthuong":
+if cmd == "/nhanthuong":
             handle_nhanthuong(data, chat_id, uid, user)
             return
         if cmd in ("/mophien", "/starttx") and is_admin(user_obj):
@@ -1521,7 +1865,7 @@ def _poll_once(data: dict, poll_timeout: int = 25, http_timeout: int = 35) -> bo
     offset = int(data.get("last_update_id", 0)) + 1
     try:
         r = requests.get(
-            f"{BASE_URL}/getUpdates",
+f"{BASE_URL}/getUpdates",
             params={"offset": offset, "timeout": poll_timeout},
             timeout=http_timeout,
         )
@@ -1542,8 +1886,7 @@ def _poll_once(data: dict, poll_timeout: int = 25, http_timeout: int = 35) -> bo
         elif "callback_query" in upd:
             handle_callback(upd["callback_query"], data)
             changed = True
-
-    return changed
+return changed
 
 
 def run_once_poll() -> None:
@@ -1568,8 +1911,7 @@ def run_forever() -> None:
             if had_updates or (now - last_save_ts) >= save_interval_sec:
                 save_data(data)
                 last_save_ts = now
-
-            if not had_updates:
+if not had_updates:
                 time.sleep(0.2)
         except KeyboardInterrupt:
             save_data(data)
