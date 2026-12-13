@@ -9,9 +9,9 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 import requests
 
-BOT_TOKEN = "DAN_TOKEN_BOT_CUA_BAN_VAO_DAY"
-ADMIN_ID = "DAN_ID_ADMIN_VAO_DAY"
-GROUP_CHAT_ID = "DAN_ID_NHOM_VAO_DAY"
+BOT_TOKEN = "9211590100:AAE2WQPgs9F9ffejI4FuGgSAPO9WWd_6BKc"
+ADMIN_ID = "9218860164"
+GROUP_CHAT_ID = "-1005923767512"
 
 GROUP_LINK = "https://t.me/kk88chatgame"
 CODE_CHANNEL_LINK = "https://t.me/kk88chatgame"
