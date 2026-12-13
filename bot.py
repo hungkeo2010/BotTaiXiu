@@ -1244,6 +1244,72 @@ def settle_daily_leaderboards_if_midnight(data: dict) -> None:
             send_message(GROUP_CHAT_ID, "\n".join(msg_parts))
 
 
+  def _send_tx_countdown_mark(data: dict, chat_id, sec_left: int) -> None:
+    tx = ensure_tx(data)
+    bets = tx.get("bets", [])
+
+    tai_sum = sum(int(b.get("amount", 0)) for b in bets if b.get("type") == "T")
+    xiu_sum = sum(int(b.get("amount", 0)) for b in bets if b.get("type") == "X")
+    chan_sum = sum(int(b.get("amount", 0)) for b in bets if b.get("type") == "C")
+    le_sum = sum(int(b.get("amount", 0)) for b in bets if b.get("type") == "L")
+
+    phu_codes = ("T2", "X2", "C2", "L2", "D1", "D2", "D3")
+    phu_parts = []
+    for code in phu_codes:
+        total_code = sum(
+            int(b.get("amount", 0))
+            for b in bets
+            if str(b.get("type", "")).upper() == code
+        )
+        if total_code > 0:
+            phu_parts.append(f"{code}: <b>{_fmt_dot(total_code)}</b>")
+
+    xien_labels = {
+        "TC": "TÀI CHẴN",
+        "CT": "TÀI CHẴN",
+        "TL": "TÀI LẺ",
+        "LT": "TÀI LẺ",
+        "XC": "XỈU CHẴN",
+        "CX": "XỈU CHẴN",
+        "XL": "XỈU LẺ",
+        "LX": "XỈU LẺ",
+    }
+    xien_total = 0
+    matched_labels = []
+    for b in bets:
+        code = str(b.get("type", "")).upper()
+        if code in xien_labels:
+            amt = int(b.get("amount", 0))
+            if amt > 0:
+                xien_total += amt
+                lbl = xien_labels[code]
+                if lbl not in matched_labels:
+                    matched_labels.append(lbl)
+
+    extra_lines = []
+    if phu_parts:
+        extra_lines.append("🔥 Cửa phụ: " + " | ".join(phu_parts))
+    if xien_total > 0:
+        xien_title = matched_labels[0] if len(matched_labels) == 1 else "XIÊN"
+        extra_lines.append(f"💎 {xien_title}: <b>{_fmt_dot(xien_total)}</b>")
+
+    extra_block = ("\n\n" + "\n".join(extra_lines)) if extra_lines else ""
+
+    text = (
+        f"🐸 <b>Còn {sec_left} giây phiên #{tx['session']}</b>\n"
+        f"🔵 TÀI: <b>{_fmt_dot(tai_sum)}</b>\n"
+        f"🔴 XỈU: <b>{_fmt_dot(xiu_sum)}</b>\n\n"
+        f"⚪ CHẴN: <b>{_fmt_dot(chan_sum)}</b>\n"
+        f"⚫ LẺ: <b>{_fmt_dot(le_sum)}</b>"
+        f"{extra_block}"
+    )
+    send_message_markup(
+        chat_id,
+        text,
+        {"inline_keyboard": [[{"text": "💸 Nạp tiền tại đây", "callback_data": "menu:nap"}]]},
+    )
+
+
 def tick_tx_scheduler(data: dict) -> None:
     settle_daily_leaderboards_if_midnight(data)
     if not GROUP_CHAT_ID or GROUP_CHAT_ID == "DAN_ID_NHOM_VAO_DAY":
@@ -1251,10 +1317,20 @@ def tick_tx_scheduler(data: dict) -> None:
     tx = ensure_tx(data)
     now_ts = int(time.time())
     phase = tx.get("phase", "idle")
-    if phase == "betting":
+    if phase == "idle":
+        start_new_tx_round(data, GROUP_CHAT_ID)
+    elif phase == "betting":
         start_ts = int(tx.get("round_start_ts", 0))
-        if start_ts > 0 and (now_ts - start_ts) >= ROUND_DURATION_SEC:
-            settle_tx_and_open_cai(data, GROUP_CHAT_ID)
+        if start_ts > 0:
+            elapsed = now_ts - start_ts
+            announced = tx.setdefault("announced_marks", [])
+            for mark in (40, 20, 10):
+                trigger_at = ROUND_DURATION_SEC - mark
+                if trigger_at >= 0 and elapsed >= trigger_at and mark not in announced:
+                    announced.append(mark)
+                    _send_tx_countdown_mark(data, GROUP_CHAT_ID, mark)
+            if elapsed >= ROUND_DURATION_SEC:
+                settle_tx_and_open_cai(data, GROUP_CHAT_ID)
     elif phase == "cai_window":
         end_ts = int(tx.get("cai_end_ts", 0))
         if end_ts > 0 and now_ts >= end_ts:
