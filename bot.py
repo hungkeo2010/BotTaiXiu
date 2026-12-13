@@ -1,917 +1,1474 @@
-import asyncio
-import io
 import json
-import logging
 import os
 import random
-import threading
+import re
+import sys
+import time
 import urllib.parse
-import urllib.request
 from datetime import datetime
-from flask import Flask
-from telegram import (
-    InlineKeyboardButton,
-    InlineKeyboardMarkup,
-    ReplyKeyboardMarkup,
-    Update,
-)
-from telegram.ext import (
-    ApplicationBuilder,
-    CallbackQueryHandler,
-    CommandHandler,
-    ContextTypes,
-    MessageHandler,
-    filters,
-)
+from zoneinfo import ZoneInfo
+import requests
 
-logging.basicConfig(
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-    level=logging.INFO,
-)
-# --- TẠO WEB SERVER BẰNG FLASK ĐỂ UPTIMEROBOT NHẬN DIỆN 200 OK ---
-app = Flask(__name__)
+BOT_TOKEN = "DAN_TOKEN_BOT_CUA_BAN_VAO_DAY"
+ADMIN_ID = "DAN_ID_ADMIN_VAO_DAY"
+GROUP_CHAT_ID = "DAN_ID_NHOM_VAO_DAY"
 
+GROUP_LINK = "https://t.me/kk88chatgame"
+CODE_CHANNEL_LINK = "https://t.me/kk88chatgame"
+SUPPORT_LINK = "https://t.me/kk88chatgame"
+REF_BOT_USERNAME = "kk88game_bot"
+TX_BRAND_HEADER = "KK88 TRI ÂN - TUNG XX"
 
-@app.route("/")
-def health_check():
-    return "Bot is alive and running 24/7!", 200
-
-
-def run_web_server():
-    port = int(os.environ.get("PORT", 10000))
-    app.run(host="0.0.0.0", port=port, use_reloader=False)
-
-
-threading.Thread(target=run_web_server, daemon=True).start()
-
-# --- QUẢN LÝ DỮ LIỆU BỀN VỮNG (LƯU RA FILE JSON) ---
-DB_FILE = "database.json"
-_db_lock = threading.Lock()
-def load_data():
-    if os.path.exists(DB_FILE):
-        try:
-            with open(DB_FILE, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                return {int(k): v for k, v in data.items()}
-        except Exception as e:
-            logging.error(f"Lỗi đọc database: {e}")
-    return {}
-
-
-def save_data():
-    with _db_lock:
-        try:
-            with open(DB_FILE, "w", encoding="utf-8") as f:
-                json.dump(users_db, f, ensure_ascii=False, indent=4)
-        except Exception as e:
-            logging.error(f"Lỗi lưu database: {e}")
-
-
-# --- DỮ LIỆU HỆ THỐNG ---
-users_db = load_data()
-giftcode_db = {}
-pending_nap = {}
-pending_rut = {}
-# --- CẤU HÌNH TOKEN, ID NHÓM/KÊNH & ĐƯỜNG DẪN ---
-TOKEN = os.environ.get("BOT_TOKEN", "9215787417:AAEkMfWnb1_X8koorlbcl8gQgVokHiALfxA")
-ADMIN_IDS = [9271907778]
-GROUP_CHAT_ID = -1005883343099
-BACCARAT_GROUP_CHAT_ID = -1005729153039
-
-HISTORY_CHANNEL_ID = -1005673796866
-HISTORY_CHANNEL_URL = "https://t.me/kk88lichsu"
-
-BOT_URL = "https://t.me/kk88trian_bot"
-NAP_BOT_USERNAME = "kk88trian_bot"
-NAP_BOT_URL = f"https://t.me/{NAP_BOT_USERNAME}"
-TAIXIU_ROOM_URL = "https://t.me/kk88chatgame"
-BACCARAT_ROOM_URL = "https://t.me/kk88bacarat"
-
-BANK_BIN = "970423"  # VIETCOMBANK
+BANK_BIN = "970436"
 BANK_NAME = "VIETCOMBANK"
-BANK_STK = "9327436960"
-BANK_OWNER = "LUC TUAN HUNG"
+BANK_ACCOUNT = "9327436960"
+BANK_HOLDER = "LUC TUAN HUNG"
 
-MIN_NAP = 10000
-MAX_NAP = 500000000
+DATA_FILE = "data.json"
+VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
+BASE_URL = f"https://api.telegram.org/bot{BOT_TOKEN}"
+
+MIN_DEPOSIT = 10_000
+MAX_DEPOSIT = 500_000_000
 WITHDRAW_FEE_RATE = 0.01
-MIN_WITHDRAW = 50000
-# Biến toàn cục quản lý phiên Tài Xỉu
-forced_dice_result = None
-current_session = 200598
-huvang_pool = 295000
-session_bets = {"T": 0, "X": 0, "C": 0, "L": 0}
-user_session_bets = {}
-user_session_total_bet = {}
-history_sessions = []
-is_betting_open = False
-lucky_number = 79
-lucky_reward = 50000
+WAGER_MULTIPLIER = 1
 
-# Biến toàn cục quản lý phiên Baccarat
-current_bac_session = 78351
-bac_session_bets = {"C": 0, "P": 0, "H": 0}
-user_bac_session_bets = {}
-history_bac_sessions = []
-is_bac_betting_open = False
+TX_MIN_BET = 100
+TX_MAX_BET = 3_000_000
+ROUND_DURATION_SEC = 50
+CAI_WINDOW_SEC = 10
+MIN_CAI_AMOUNT = 1_000_000
+MAX_CAI_AMOUNT = 5_000_000
 
-is_loop_running = False
-is_bac_loop_running = False
-def tao_link_qr(amount: int, noi_dung: str) -> str:
-    add_info = urllib.parse.quote(noi_dung)
-    account_name = urllib.parse.quote(BANK_OWNER)
-    return (
-        f"https://img.vietqr.io/image/{BANK_BIN}-{BANK_STK}-compact2.png"
-        f"?amount={amount}&addInfo={add_info}&accountName={account_name}"
-    )
+REF_MIN_CLAIM = 20_000
+REF_COMMISSION_RATE = 0.02
+
+TOP_DAILY_REWARDS = [
+    100_000, 50_000, 30_000, 25_000,
+    10_000, 10_000, 10_000, 10_000, 10_000, 10_000,
+]
+
+EVENT_INTERACTION_REWARDS = [
+    50_000, 30_000, 20_000, 10_000,
+    5_000, 5_000, 5_000, 5_000, 5_000, 5_000,
+]
+
+DEPOSIT_PRESETS = [
+    [20_000, 30_000, 50_000],
+    [100_000, 200_000, 500_000],
+    [1_000_000, 2_000_000, 5_000_000],
+    [10_000_000, 20_000_000, 50_000_000],
+]
+
+D3_MULTIPLIERS = {
+    9: 7, 10: 7, 11: 7, 12: 7,
+    8: 9, 13: 9,
+    7: 12, 14: 12,
+    6: 15, 15: 15,
+    5: 18, 16: 18,
+    4: 25, 17: 25,
+    3: 30, 18: 30,
+}
+
+XIEN_ALIASES = {
+    "TC": "TC", "CT": "TC",
+    "TL": "TL", "LT": "TL",
+    "XC": "XC", "CX": "XC",
+    "XL": "XL", "LX": "XL",
+}
+
+BASIC_ALIASES = {
+    "T": ("T", False, False), "X": ("X", False, False),
+    "C": ("C", False, False), "L": ("L", False, False),
+    "TT": ("T", True, False), "XX": ("X", True, False),
+    "CC": ("C", True, False), "LL": ("L", True, False),
+    "T2": ("T", False, True), "X2": ("X", False, True),
+    "C2": ("C", False, True), "L2": ("L", False, True),
+    "TT2": ("T", True, True), "XX2": ("X", True, True),
+    "CC2": ("C", True, True), "LL2": ("L", True, True),
+}
+
+GAME_GUIDES = {
+    "tx_tranh_ba": "<b>Tài Xỉu Tranh Bá</b>\n• Đặt cược nhanh: <code>T [tiền]</code> / <code>X [tiền]</code>",
+    "xuc_xac": "<b>Xúc Xắc</b>\n• Cú pháp: <code>XXC [tiền]</code>, <code>XXL [tiền]</code>, <code>XXT [tiền]</code>",
+    "bau_cua": "<b>Bầu Cua</b>\n• Cú pháp: <code>BAU CUA CA 5000</code> hoặc <code>CUA 10000</code>",
+    "chan_le_tele": "<b>Chẵn Lẻ Tele</b>\n• Cú pháp: <code>C/L/T/X [tiền]</code>",
+    "slot_tele": "<b>Slot Tele</b>\n• Gửi trực tiếp icon <code>🎰</code> của Telegram vào khung chat để quay.",
+    "bong_da": "<b>Bóng Đá</b>\n• Cú pháp: <code>BD [tiền]</code>",
+    "bong_ro": "<b>Bóng Rổ</b>\n• Cú pháp: <code>BR [tiền]</code>",
+    "solo_xx": "<b>SOLO Xúc Xắc</b>\n• Tạo phòng: <code>solo [tiền]</code> | Vào: <code>/solo [mã]</code> | Hủy: <code>/huy [mã]</code>",
+    "kbb": "<b>Kéo Búa Bao</b>\n• Đấu nhanh: <code>/kbb [tiền]</code> | Tạo: <code>solokbb [tiền]</code> | Vào: <code>/solokbb [mã]</code>",
+    "lo_de": "<b>Lô Đề</b>\n• <code>/lo 00 10d</code>, <code>/de 00 10d</code>, <code>/xienhai</code>, <code>/xienba</code>, <code>/xienbon</code>",
+    "slot_jili": "<b>Slot JILI</b>\n• Sảnh game đang mở — gõ <code>/help</code> để xem các lệnh hỗ trợ.",
+    "live_casino": "<b>LIVE Casino</b>\n• Sảnh game đang mở — gõ <code>/help</code> để xem các lệnh hỗ trợ.",
+    "slot_pg": "<b>Slot PG</b>\n• Sảnh game đang mở — gõ <code>/help</code> để xem các lệnh hỗ trợ.",
+}
+
+TX_SAN_HU_TEXT = (
+    "💥 <b>GAME TÀI XỈU SĂN HŨ</b> 💥\n"
+    f"🏛️ Nhóm chơi game: {GROUP_LINK}\n\n"
+    "- T: Tổng 3 viên XX từ 11 - 18 Tài.\n"
+    "- X: Tổng 3 viên XX từ 3 - 10 Xỉu.\n"
+    "- C: Tổng 3 viên XX là Chẵn.\n"
+    "- L: Tổng 3 viên XX là Lẻ.\n\n"
+    "📌 <b>Tỷ lệ trả thưởng:</b>\n"
+    "- T/X/C/L: x1.9\n"
+    "- TC/TL/XC/XL: x3\n"
+    "- D1 [mặt]: x5\n"
+    "- D2 [2 mặt]: x10\n"
+    "- D3 [tổng]: 9/10/11/12 x7; 8/13 x9; 7/14 x12; 6/15 x15; 5/16 x18; 4/17 x25; 3/18 x30\n\n"
+    "👉 Tối thiểu 100 và tối đa mỗi bên 3.000.000\n\n"
+    "📌 <b>Cách chơi:</b>\n"
+    "• T 20000 / X 20000 / C 20000 / L 20000\n"
+    "• Cược max số dư/giới hạn: T max / XX MAX\n"
+    "• Cược ẩn danh (bot/nhóm): TT/XX/CC/LL [tiền]\n"
+    "• Xiên: TC/CT 20000, XL/LX 20000\n"
+    "• D1: D1 4 20000\n"
+    "• D2: D2 46 20000\n"
+    "• D3: D3 13 20000 / D3 13 max / D3 13 all"
+)
 
 
-def _fetch_qr_bytes(qr_url: str) -> io.BytesIO:
-    req = urllib.request.Request(qr_url, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=6) as resp:
-        img_bytes = io.BytesIO(resp.read())
-        img_bytes.name = "vietqr.png"
-        return img_bytes
+def _fmt_dot(val: int) -> str:
+    return f"{int(val):,}".replace(",", ".")
 
 
-def get_user(user_id: int):
-    today_str = datetime.now().strftime("%Y-%m-%d")
-    if user_id not in users_db:
-        users_db[user_id] = {
-            "balance": 0,
-            "total_bet": 0,
-            "total_deposited": 0,
-            "required_turnover": 0,
-            "vip_points": 0,
-            "vip_level": "Đồng 🥉",
-            "is_newbie": True,
-            "has_received_x2": False,
-            "bank_info": None,
-            "history_nap": [],
-            "history_rut": [],
-            "history_choi": [],
-            "last_bet_date": today_str,
-            "yesterday_bet": 0,
-            "today_bet": 0,
-            "last_claim_hoancuoc_date": "",
+def _fmt_vnd(val: int) -> str:
+    return _fmt_dot(val) + "đ"
+
+
+def _fmt_top_k(val: int) -> str:
+    return _fmt_dot(val) + " k"
+
+
+def load_data() -> dict:
+    if not os.path.exists(DATA_FILE):
+        return {
+            "users": {}, "deposits": {}, "withdraws": {},
+            "tx": {
+                "session": 228081, "bets": [], "history": [], "pot": 500_000,
+                "phase": "idle", "round_start_ts": 0, "cai_end_ts": 0,
+                "cai": None, "lucky_number": None, "lucky_reward": 0, "lucky_claimed_by": [],
+            },
         }
-        save_data()
-    else:
-        u = users_db[user_id]
-        u.setdefault("total_deposited", 0)
-        u.setdefault("today_bet", 0)
-        u.setdefault("yesterday_bet", 0)
-        u.setdefault("last_bet_date", today_str)
-        u.setdefault("last_claim_hoancuoc_date", "")
-        u.setdefault("history_choi", [])
-
-        if u["last_bet_date"] != today_str:
-            u["yesterday_bet"] = u["today_bet"]
-            u["today_bet"] = 0
-            u["last_bet_date"] = today_str
-            save_data()
-
-    return users_db[user_id]
-def update_vip(user_data: dict):
-    total = user_data["total_bet"]
-    points = total // 100000
-    user_data["vip_points"] = points
-
-    if points >= 1000:
-        user_data["vip_level"] = "Chiến Tướng 👑"
-    elif points >= 500:
-        user_data["vip_level"] = "Cao Thủ 🔥"
-    elif points >= 200:
-        user_data["vip_level"] = "Kim Cương 💎"
-    elif points >= 100:
-        user_data["vip_level"] = "Vàng ⭐"
-    elif points >= 50:
-        user_data["vip_level"] = "Bạc 🥈"
-    else:
-        user_data["vip_level"] = "Đồng 🥉"
-
-
-def get_main_menu():
-    keyboard = [
-        ["📁 Danh sách game", "📄 Tài khoản"],
-        ["💲 Nạp Tiền", "💳 Rút Tiền"],
-        ["🌸 Chuyển Tiền", "🚀 Dua top"],
-        ["🎁 Event", "🔍 Lệnh"],
-    ]
-    return ReplyKeyboardMarkup(keyboard, resize_keyboard=True)
-
-
-def build_nap_menu_markup() -> InlineKeyboardMarkup:
-    presets = [
-        [20000, 30000, 50000],
-        [100000, 200000, 500000],
-        [1000000, 2000000, 5000000],
-        [10000000, 20000000, 50000000],
-    ]
-    rows = [
-        [
-            InlineKeyboardButton(f"{amt:,}đ".replace(",", "."), callback_data=f"nap_amt_{amt}")
-            for amt in row
-        ]
-        for row in presets
-    ]
-    rows.append([InlineKeyboardButton("🤖 Mở bot nạp @kk88trian_bot", url=NAP_BOT_URL)])
-    return InlineKeyboardMarkup(rows)
-
-
-def build_nap_menu_text() -> str:
-    return (
-        "💳 **Chọn mệnh giá nạp tiền**\n\n"
-        f"Nạp tối thiểu: **{MIN_NAP:,} đ**\n"
-        f"Nạp tối đa: **{MAX_NAP:,} đ**\n\n"
-        "Bấm vào button dưới để nạp tiền qua **Chuyển khoản Ngân hàng**\n\n"
-        "✍️ **Cách lấy thông tin nạp:**\n"
-        "• Gõ lệnh: `/nap số_tiền`\n"
-        "  Ví dụ: `/nap 100000`\n"
-        "• Hoặc bấm nút số tiền bên dưới để lấy nhanh.\n\n"
-        "⚠️ **Lưu ý:**\n"
-        "✅ Chuyển đúng **SỐ TIỀN** và **NỘI DUNG** được cung cấp.\n"
-        "✅ Mỗi lần nạp cần lấy thông tin **MỚI**.\n"
-        "⭕ Không dùng thông tin cũ cho giao dịch sau.\n"
-        f"🚨 Nạp tối thiểu: **{MIN_NAP:,}đ**"
-    )
-def get_withdraw_status(user: dict) -> dict:
-    deposited = int(user.get("total_deposited", 0))
-    balance = int(user.get("balance", 0))
-    current_bet = int(user.get("total_bet", 0))
-    newbie_factor = 3 if user.get("is_newbie", False) else 0
-    required_bet = max(
-        int(user.get("required_turnover", 0)),
-        deposited + balance * newbie_factor,
-    )
-    eligible = current_bet >= required_bet and balance >= MIN_WITHDRAW
-    max_raw = max(0, balance)
-    max_after_fee = int(max_raw * (1 - WITHDRAW_FEE_RATE))
-    return {
-        "deposited": deposited,
-        "required_bet": required_bet,
-        "current_bet": current_bet,
-        "eligible": eligible,
-        "max_after_fee": max_after_fee,
-    }
-
-
-def build_rut_info_text(user: dict) -> str:
-    bank_info = user.get("bank_info")
-    if isinstance(bank_info, dict):
-        stk_line = (
-            f"`{bank_info.get('stk', 'Chưa cài')}` - "
-            f"**{bank_info.get('bank', BANK_NAME)}** - "
-            f"**{bank_info.get('owner', 'CHƯA CÀI')}**"
-        )
-    elif bank_info:
-        stk_line = f"`{bank_info}`"
-    else:
-        stk_line = "`Chưa cài đặt STK` - Vui lòng liên hệ Admin để cài STK."
-
-    st = get_withdraw_status(user)
-    status_line = (
-        "✅ **Đủ điều kiện rút tiền.**"
-        if st["eligible"]
-        else "❌ **Chưa đủ điều kiện! Vui lòng cược thêm.**"
-    )
-    return (
-        "💳 **THÔNG TIN RÚT TIỀN**\n\n"
-        "STK đã cài đặt của bạn:\n"
-        f"{stk_line}\n\n"
-        "Để đổi STK vui lòng liên hệ Admin.\n\n"
-        "💰 **Rút tiền về tài khoản trên:**\n"
-        "• `/rut [số tiền]` - VD: `/rut 50000`\n"
-        "• `/rut all` - Rút tối đa phần khả dụng (đã trừ phí 1%)\n\n"
-        "📋 **Điều kiện rút tiền:**\n"
-        "• Cược đủ mốc tiền nạp + số dư tân thủ giữ lại x3.\n"
-        f"• Số tiền đã nạp: `{st['deposited']:,}`\n"
-        f"• Mốc cược cần đủ: `{st['required_bet']:,}`\n"
-        f"• Hiện đã cược: `{st['current_bet']:,}`\n\n"
-        f"{status_line}\n\n"
-        f"⚠️ **Phí rút 1%**. Rút tối thiểu theo cài đặt bot (thường `{MIN_WITHDRAW:,}đ`)."
-    )
-def build_open_tx_message(session_id: int) -> str:
-    return (
-        f"🐸 **KK88 TRI ÂN - TUNG XX 🎲**\n"
-        f"🔥 Xin mời đặt cược phiên XX #{session_id} 🔥\n\n"
-        f"💲 Min: `100` | Max mỗi bên: `3.000.000`\n\n"
-        f"🎯 Cách chơi: Cửa cược số tiền (VD: `T 10k`, `T all`)\n"
-        f"🔵 Tài: `T` | 🔴 Xỉu: `X` | ⚪ Chẵn: `C` | ⚫ Lẻ: `L`"
-    )
-
-
-def build_nap_bot_markup() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup([
-        [InlineKeyboardButton("💳 Nạp tiền tại @kk88trian_bot", url=NAP_BOT_URL)]
-    ])
-
-
-def build_history_channel_markup() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup([
-        [InlineKeyboardButton("📜 Xem kênh Lịch sử phiên", url=HISTORY_CHANNEL_URL)]
-    ])
-
-
-def build_session_result_markup() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup([
-        [
-            InlineKeyboardButton("💳 Nạp tiền", url=NAP_BOT_URL),
-            InlineKeyboardButton("📜 Lịch sử phiên", callback_data="lich_su_phien"),
-        ]
-    ])
-
-
-def format_channel_session_message(
-    session_id: int, d1: int, d2: int, d3: int, tx_label: str, cl_label: str, time_str: str
-) -> str:
-    tx_dot = "🔵" if tx_label == "TÀI" else "🔴"
-    cl_dot = "⚪" if cl_label == "CHẴN" else "⚫"
-    return (
-        f"🎲 KK88 TRI ÂN - Kết quả phiên {session_id} 🎲\n"
-        f"{d1} {d2} {d3} 👉 {tx_label} {cl_label} {tx_dot} {cl_dot}\n"
-        f"🕒 {time_str}"
-    )
-async def publish_session_to_history_channel(
-    application, session_id: int, d1: int, d2: int, d3: int, tx_label: str, cl_label: str
-):
-    if not HISTORY_CHANNEL_ID:
-        return
-    now_str = datetime.now().strftime("%H:%M")
-    channel_msg = format_channel_session_message(
-        session_id, d1, d2, d3, tx_label, cl_label, now_str
-    )
-    try:
-        await application.bot.send_message(chat_id=HISTORY_CHANNEL_ID, text=channel_msg)
-    except Exception as e:
-        logging.error(f"Lỗi gửi kết quả phiên #{session_id} lên kênh lịch sử: {e}")
-
-
-async def _notify_admins_nap(
-    context: ContextTypes.DEFAULT_TYPE, user_id: int, amount: int, magd: str
-):
-    for admin_id in ADMIN_IDS:
+    with open(DATA_FILE, "r", encoding="utf-8") as f:
         try:
-            await context.bot.send_message(
-                chat_id=admin_id,
-                text=(
-                    f"🔔 **MÃ NẠP MỚI**\n"
-                    f"ID: `{user_id}`\n"
-                    f"Tiền: `{amount:,}đ`\n"
-                    f"Mã: `{magd}`\n"
-                    f"👉 `/duyet {magd}`"
-                ),
-                parse_mode="Markdown",
-            )
-        except Exception as e:
-            logging.error(f"Lỗi gửi thông báo nạp cho admin {admin_id}: {e}")
-async def gui_thong_tin_nap(
-    message_target, context: ContextTypes.DEFAULT_TYPE, user_id: int, amount: int
-):
-    magd = str(random.randint(100000, 999999))
-    pending_nap[magd] = {"user_id": user_id, "amount": amount}
-
-    asyncio.create_task(_notify_admins_nap(context, user_id, amount, magd))
-
-    noi_dung_ck = f"SHW{user_id}{random.randint(10000, 99999)}"
-    qr_url = tao_link_qr(amount, noi_dung_ck)
-    current_balance = get_user(user_id)["balance"]
-
-    caption_text = (
-        f"🟩 **THÔNG TIN NẠP TIỀN**\n\n"
-        f"🆔 ID: `{user_id}`\n"
-        f"🪙 Ví TK: `{current_balance:,}`\n\n"
-        f"Số tiền nạp: **{amount:,} VNĐ**\n"
-        f"Tiền thưởng: **+0**\n"
-        f"Dự kiến nhận được: **{amount:,} VNĐ**\n"
-        f"Cách nạp: **BANK**\n"
-        f"🏦 Ngân hàng: **{BANK_NAME}**\n"
-        f"💳 Số TK: **{BANK_STK}**\n"
-        f"👤 Chủ TK: **{BANK_OWNER}**\n"
-        f"📝 Nội dung chuyển khoản:\n`{noi_dung_ck}`\n\n"
-        f"⏳ Đơn sẽ hết hạn sau **10 phút**, vui lòng thanh toán trong thời gian này.\n\n"
-        f"✅ Sau khi chuyển khoản thành công 3p chưa nhận được tiền liên hệ hỗ trợ bên dưới."
-    )
-
-    try:
-        img_bytes = await asyncio.to_thread(_fetch_qr_bytes, qr_url)
-        await message_target.reply_photo(
-            photo=img_bytes, caption=caption_text, parse_mode="Markdown"
-        )
-    except Exception as e:
-        logging.error(f"Lỗi tải/gửi ảnh QR VietQR: {e}")
-        await message_target.reply_text(
-            caption_text + f"\n\n🔗 Link QR dự phòng: [Xem mã QR]({qr_url})",
-            parse_mode="Markdown",
-        )
-
-
-def _parse_amount(raw: str):
-    cleaned = raw.strip().lower().replace(",", "").replace(".", "")
-    if cleaned.endswith("k"):
-        return int(cleaned[:-1]) * 1000
-    if cleaned.endswith("m"):
-        return int(cleaned[:-1]) * 1000000
-    return int(cleaned)
-async def nap_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not update.message:
-        return
-    user_id = update.effective_user.id
-    get_user(user_id)
-    if not context.args:
-        await update.message.reply_text(
-            build_nap_menu_text(),
-            parse_mode="Markdown",
-            reply_markup=build_nap_menu_markup(),
-        )
-        return
-    try:
-        amount = _parse_amount(context.args[0])
-    except ValueError:
-        await update.message.reply_text("❌ Số tiền nạp không hợp lệ!", parse_mode="Markdown")
-        return
-    if amount < MIN_NAP:
-        await update.message.reply_text(f"❌ Nạp tối thiểu là **{MIN_NAP:,}đ**!", parse_mode="Markdown")
-        return
-    if amount > MAX_NAP:
-        await update.message.reply_text(f"❌ Nạp tối đa là **{MAX_NAP:,}đ**!", parse_mode="Markdown")
-        return
-    await gui_thong_tin_nap(update.message, context, user_id, amount)
-
-
-async def rut_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not update.message:
-        return
-    user_id = update.effective_user.id
-    user = get_user(user_id)
-    st = get_withdraw_status(user)
-    if not context.args:
-        await update.message.reply_text(build_rut_info_text(user), parse_mode="Markdown")
-        return
-    if not st["eligible"]:
-        await update.message.reply_text(build_rut_info_text(user), parse_mode="Markdown")
-        return
-    arg0 = context.args[0].strip().lower()
-    if arg0 in ["all", "max"]:
-        withdraw_amt = int(user["balance"])
-    else:
-        try:
-            withdraw_amt = _parse_amount(arg0)
-        except ValueError:
-            await update.message.reply_text("❌ Số tiền rút không hợp lệ!", parse_mode="Markdown")
-            return
-    if withdraw_amt < MIN_WITHDRAW:
-        await update.message.reply_text(f"❌ Rút tối thiểu là **{MIN_WITHDRAW:,}đ**!", parse_mode="Markdown")
-        return
-    if withdraw_amt > int(user["balance"]):
-        await update.message.reply_text("❌ Số dư không đủ để rút!", parse_mode="Markdown")
-        return
-    fee = int(withdraw_amt * WITHDRAW_FEE_RATE)
-    receive_amt = withdraw_amt - fee
-    ma_rut = str(random.randint(100000, 999999))
-    user["balance"] -= withdraw_amt
-    pending_rut[ma_rut] = {"user_id": user_id, "amount": withdraw_amt, "fee": fee, "receive": receive_amt}
-    user["history_rut"].append({"id": ma_rut, "amount": withdraw_amt, "receive": receive_amt, "status": "Chờ duyệt"})
-    save_data()
-    for admin_id in ADMIN_IDS:
-        try:
-            await context.bot.send_message(
-                chat_id=admin_id,
-                text=f"🔔 **YÊU CẦU RÚT TIỀN**\nID: `{user_id}`\nRút: `{withdraw_amt:,}đ` (Phí: `{fee:,}đ`, Nhận: `{receive_amt:,}đ`)\nMã: `{ma_rut}`",
-                parse_mode="Markdown",
-            )
-        except Exception as e:
-            logging.error(f"Lỗi báo rút cho admin {admin_id}: {e}")
-    await update.message.reply_text(
-        f"✅ Đã tạo lệnh rút `{ma_rut}`: Rút `{withdraw_amt:,}đ`, phí `{fee:,}đ`, thực nhận `{receive_amt:,}đ`.",
-        parse_mode="Markdown",
-    )
-
-
-async def chuyen_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not update.message or len(context.args) < 2:
-        await update.message.reply_text("⚠️ Dùng: `/chuyen [id_nhận] [số_tiền]`", parse_mode="Markdown")
-        return
-    sender_id = update.effective_user.id
-    sender = get_user(sender_id)
-    try:
-        target_id = int(context.args[0])
-        amt = _parse_amount(context.args[1])
-    except ValueError:
-        await update.message.reply_text("❌ Tham số chuyển tiền không hợp lệ!", parse_mode="Markdown")
-        return
-    if amt < 1000 or sender["balance"] < amt or target_id == sender_id:
-        await update.message.reply_text("❌ Số tiền tối thiểu 1.000đ, số dư không đủ hoặc ID trùng nhau!", parse_mode="Markdown")
-        return
-    receiver = get_user(target_id)
-    sender["balance"] -= amt
-    receiver["balance"] += amt
-    save_data()
-    await update.message.reply_text(f"✅ Đã chuyển `{amt:,}đ` cho ID `{target_id}`.", parse_mode="Markdown")
-# --- BỔ SUNG LỆNH ADMIN DUYỆT NẠP/RÚT, CÀI STK, CỘNG TIỀN & ÉP XX ---
-async def duyet_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not update.message or update.effective_user.id not in ADMIN_IDS:
-        return
-    if not context.args:
-        await update.message.reply_text("⚠️ Dùng: `/duyet [mã_gd]`", parse_mode="Markdown")
-        return
-    code = context.args[0].strip()
-    if code in pending_nap:
-        item = pending_nap.pop(code)
-        uid, amt = item["user_id"], item["amount"]
-        u = get_user(uid)
-        is_first = not u.get("has_received_x2", False)
-        credit = amt * 2 if is_first else amt
-        u["balance"] += credit
-        u["total_deposited"] += amt
-        u["required_turnover"] += amt * (4 if is_first else 2)
-        if is_first:
-            u["has_received_x2"] = True
-        u["history_nap"].append({"id": code, "amount": amt, "credit": credit, "time": datetime.now().strftime("%H:%M %d/%m")})
-        save_data()
-        await update.message.reply_text(f"✅ Đã duyệt nạp `{code}` cho `{uid}`: +{credit:,}đ", parse_mode="Markdown")
-        try:
-            await context.bot.send_message(chat_id=uid, text=f"🎉 Nạp `{amt:,}đ` đã duyệt! Cộng `{credit:,}đ` vào ví.", parse_mode="Markdown")
+            d = json.load(f)
+            if isinstance(d, dict):
+                return d
         except Exception:
             pass
-        return
-    if code in pending_rut:
-        item = pending_rut.pop(code)
-        uid, amt, rec = item["user_id"], item["amount"], item["receive"]
-        u = get_user(uid)
-        for h in reversed(u.get("history_rut", [])):
-            if h.get("id") == code:
-                h["status"] = "Đã duyệt"
-                break
-        save_data()
-        await update.message.reply_text(f"✅ Đã duyệt rút `{code}` cho `{uid}` (Rút `{amt:,}đ`, nhận `{rec:,}đ`).", parse_mode="Markdown")
-        try:
-            await context.bot.send_message(chat_id=uid, text=f"✅ Lệnh rút `{code}` (`{rec:,}đ`) đã hoàn tất!", parse_mode="Markdown")
-        except Exception:
-            pass
-        return
-    await update.message.reply_text("❌ Không tìm thấy mã giao dịch chờ duyệt.", parse_mode="Markdown")
+    return {"users": {}, "deposits": {}, "withdraws": {}, "tx": {}}
 
 
-async def setstk_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not update.message or update.effective_user.id not in ADMIN_IDS:
-        return
-    if len(context.args) < 4:
-        await update.message.reply_text("⚠️ Dùng: `/setstk [user_id] [stk] [ngân_hàng] [chủ_tk]`", parse_mode="Markdown")
+def save_data(data: dict) -> None:
+    with open(DATA_FILE, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+def send_message(chat_id, text: str) -> None:
+    if not BOT_TOKEN or BOT_TOKEN == "DAN_TOKEN_BOT_CUA_BAN_VAO_DAY":
         return
     try:
-        uid = int(context.args[0])
-    except ValueError:
-        return
-    u = get_user(uid)
-    u["bank_info"] = {"stk": context.args[1], "bank": context.args[2].upper(), "owner": " ".join(context.args[3:]).upper()}
-    save_data()
-    await update.message.reply_text(f"✅ Đã cài STK cho `{uid}`.", parse_mode="Markdown")
-
-
-async def congtien_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not update.message or update.effective_user.id not in ADMIN_IDS or len(context.args) < 2:
-        return
-    try:
-        uid = int(context.args[0])
-        amt = _parse_amount(context.args[1])
-    except ValueError:
-        return
-    u = get_user(uid)
-    u["balance"] += amt
-    save_data()
-    await update.message.reply_text(f"✅ Đã cộng `{amt:,}đ` cho `{uid}`.", parse_mode="Markdown")
-
-
-async def epxx_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    global forced_dice_result
-    if not update.message or update.effective_user.id not in ADMIN_IDS or len(context.args) != 3:
-        return
-    try:
-        d = [int(x) for x in context.args]
-        if all(1 <= x <= 6 for x in d):
-            forced_dice_result = d
-            await update.message.reply_text(f"✅ Đã ép xúc xắc phiên tới: `{d}`", parse_mode="Markdown")
-    except ValueError:
+        requests.post(
+            f"{BASE_URL}/sendMessage",
+            json={"chat_id": chat_id, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True},
+            timeout=15,
+        )
+    except Exception:
         pass
 
 
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not update.message:
+def send_message_markup(chat_id, text: str, reply_markup: dict) -> None:
+    if not BOT_TOKEN or BOT_TOKEN == "DAN_TOKEN_BOT_CUA_BAN_VAO_DAY":
         return
-    user_id = update.effective_user.id
-    get_user(user_id)
-    text = (
-        f"🔵 **ID của bạn là `{user_id}`**\n\n"
-        f"🎁 **QUY ĐỊNH NẠP & RÚT:**\n"
-        f"• **Nạp lần đầu:** X2 số tiền (Yêu cầu vòng cược **x4** mới được rút)\n"
-        f"• **Nạp từ lần 2:** Yêu cầu vòng cược **x2** mới được rút\n\n"
-        f"🏛️ Tham gia Room **KK88 TRI ÂN** để săn hũ và nhận giftcode hằng ngày: {TAIXIU_ROOM_URL}"
-    )
-    await update.message.reply_text(text, parse_mode="Markdown", reply_markup=get_main_menu())
-
-
-async def sodu_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not update.message:
-        return
-    user = get_user(update.effective_user.id)
-    await update.message.reply_text(f"🪙 Số dư : `{user['balance']:,} VNĐ`", parse_mode="Markdown")
-async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    global is_betting_open, is_bac_betting_open
-    if not update.message or not update.message.text:
-        return
-    text = update.message.text.strip()
-    user_id = update.effective_user.id
-    user = get_user(user_id)
-    parts = text.split()
-    if len(parts) == 2 and parts[0].upper() in ["T", "X", "C", "L", "P", "H"]:
-        choice = parts[0].upper()
-        amount_str = parts[1].lower()
-        if choice in ["C", "P", "H"] and (
-            update.message.chat.type == "private"
-            or (update.message.chat.type in ["group", "supergroup"] and update.message.chat.id == BACCARAT_GROUP_CHAT_ID)
-        ):
-            if not is_bac_betting_open:
-                await update.message.reply_text("❌ Đã hết thời gian đặt cược Baccarat cho phiên này!", parse_mode="Markdown")
-                return
-            try:
-                bet_amount = user["balance"] if amount_str in ["max", "all"] else _parse_amount(amount_str)
-            except ValueError:
-                return
-            if user["is_newbie"] and bet_amount > 10000:
-                bet_amount = min(bet_amount, 10000)
-            if bet_amount < 1000 or bet_amount > 10000000 or user["balance"] < bet_amount:
-                await update.message.reply_text("❌ Mức cược không hợp lệ hoặc số dư không đủ!", parse_mode="Markdown")
-                return
-            if bac_session_bets[choice] + bet_amount > 50000000:
-                await update.message.reply_text("❌ Cửa này đã đạt mốc tối đa 50M!", parse_mode="Markdown")
-                return
-            user_bac_session_bets.setdefault(user_id, {"C": 0, "P": 0, "H": 0})
-            if sum(1 for d in ["C", "P", "H"] if user_bac_session_bets[user_id][d] > 0 or d == choice) > 2 and user_bac_session_bets[user_id][choice] == 0:
-                await update.message.reply_text("❌ Mỗi phiên chỉ được đặt tối đa **2 cửa** trong C / P / H!", parse_mode="Markdown")
-                return
-            user["balance"] -= bet_amount
-            user["total_bet"] += bet_amount
-            user["today_bet"] += bet_amount
-            update_vip(user)
-            save_data()
-            bac_session_bets[choice] += bet_amount
-            user_bac_session_bets[user_id][choice] += bet_amount
-            door_display = {"C": "🔴 Cái", "P": "🔵 Con", "H": "🟡 Hòa"}
-            max_thang = int(bet_amount * 1.95) if choice in ["C", "P"] else bet_amount * 8
-            await update.message.reply_text(
-                f"✅ Đặt thành công — Phiên #{current_bac_session}\n{door_display[choice]} · `{bet_amount:,}`đ · Max thắng `{max_thang:,}`đ",
-                parse_mode="Markdown",
-            )
-            return
-        if choice in ["T", "X", "C", "L"]:
-            if not is_betting_open:
-                await update.message.reply_text("❌ Đã hết thời gian đặt cược **KK88 TRI ÂN** cho phiên này!", parse_mode="Markdown")
-                return
-            cur_u = user_session_bets.get(user_id, {"T": 0, "X": 0, "C": 0, "L": 0})
-            if (choice == "T" and cur_u.get("X", 0) > 0) or (choice == "X" and cur_u.get("T", 0) > 0) or (choice == "C" and cur_u.get("L", 0) > 0) or (choice == "L" and cur_u.get("C", 0) > 0):
-                await update.message.reply_text("❌ Không thể đặt hai cửa đối nghịch trong cùng một phiên!", parse_mode="Markdown")
-                return
-            try:
-                bet_amount = user["balance"] if amount_str in ["max", "all"] else _parse_amount(amount_str)
-            except ValueError:
-                return
-            if user["is_newbie"] and bet_amount > 10000:
-                await update.message.reply_text("⚠️ Tân thủ giới hạn cược tối đa `10.000 VNĐ`!", parse_mode="Markdown")
-                return
-            if bet_amount < 100 or user["balance"] < bet_amount:
-                await update.message.reply_text("❌ Mức cược tối thiểu `100 VNĐ` hoặc số dư không đủ!", parse_mode="Markdown")
-                return
-            if session_bets[choice] + bet_amount > 3000000:
-                await update.message.reply_text("❌ Cửa này đã đạt giới hạn `3.000.000 VNĐ`!", parse_mode="Markdown")
-                return
-            user["balance"] -= bet_amount
-            user["total_bet"] += bet_amount
-            user["today_bet"] += bet_amount
-            update_vip(user)
-            save_data()
-            session_bets[choice] += bet_amount
-            user_session_bets[user_id] = cur_u
-            user_session_bets[user_id][choice] += bet_amount
-            user_session_total_bet[user_id] = user_session_total_bet.get(user_id, 0) + bet_amount
-            await update.message.reply_text(
-                f"🌟 **KK88 TRI ÂN — Đặt thành công phiên XX #{current_session}**\n{choice} {bet_amount:,}\nSố dư sau khi cược: {user['balance']:,}",
-                parse_mode="Markdown",
-            )
-            return
-    if text == "💲 Nạp Tiền":
-        await update.message.reply_text(build_nap_menu_text(), parse_mode="Markdown", reply_markup=build_nap_menu_markup())
-    elif text == "💳 Rút Tiền":
-        await update.message.reply_text(build_rut_info_text(user), parse_mode="Markdown")
-    elif text == "📄 Tài khoản":
-        update_vip(user)
-        keyboard = InlineKeyboardMarkup([
-            [InlineKeyboardButton("📈 LS nạp", callback_data="ls_nap"), InlineKeyboardButton("📉 LS rút", callback_data="ls_rut")],
-            [InlineKeyboardButton("📊 LS chơi", callback_data="ls_choi"), InlineKeyboardButton("👑 VIP", callback_data="vip_info")],
-        ])
-        x2_status = "Đã sử dụng ✅" if user.get("has_received_x2", False) else "Chưa sử dụng 🔥"
-        await update.message.reply_text(
-            f"🏛️ **THÔNG TIN TÀI KHOẢN**\n🆔 ID: `{user_id}`\n🪙 Số dư: `{user['balance']:,} VNĐ`\n🎁 Nạp X2: `{x2_status}`\n👑 VIP: `{user['vip_level']}` ({user['vip_points']})\n📊 Tổng cược: `{user['total_bet']:,}đ`",
-            parse_mode="Markdown",
-            reply_markup=keyboard,
+    try:
+        requests.post(
+            f"{BASE_URL}/sendMessage",
+            json={
+                "chat_id": chat_id, "text": text, "parse_mode": "HTML",
+                "disable_web_page_preview": True, "reply_markup": reply_markup,
+            },
+            timeout=15,
         )
-    elif text == "📁 Danh sách game":
-        await update.message.reply_text(f"📁 **DANH SÁCH GAME**\n• TX (KK88 TRI ÂN): {TAIXIU_ROOM_URL}\n• Baccarat: {BACCARAT_ROOM_URL}", parse_mode="Markdown")
-    elif text == "🌸 Chuyển Tiền":
-        await update.message.reply_text("🌸 Dùng lệnh `/chuyen [id_nhận] [số_tiền]` để chuyển tiền.", parse_mode="Markdown")
-    elif text == "🚀 Dua top":
-        top_users = sorted(users_db.items(), key=lambda kv: kv[1].get("total_bet", 0), reverse=True)[:10]
-        lines = [f"{i+1}. ID `{uid}` — `{d.get('total_bet', 0):,}đ`" for i, (uid, d) in enumerate(top_users)]
-        await update.message.reply_text("🚀 **TOP TỔNG CƯỢC KK88 TRI ÂN**\n" + ("\n".join(lines) or "Chưa có dữ liệu."), parse_mode="Markdown")
-    elif text == "🎁 Event":
-        await update.message.reply_text(f"🎁 **SỰ KIỆN KK88 TRI ÂN**: {TAIXIU_ROOM_URL}", parse_mode="Markdown")
-    elif text == "🔍 Lệnh":
-        await update.message.reply_text("🔍 `/start`, `/sodu`, `/nap [tiền]`, `/rut [tiền|all]`, `/chuyen [id] [tiền]`, cược `T/X/C/L 10k`.", parse_mode="Markdown")
+    except Exception:
+        pass
 
 
-async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.callback_query
-    if not query:
+def answer_callback(callback_id: str | None, text: str = "") -> None:
+    if not callback_id or not BOT_TOKEN or BOT_TOKEN == "DAN_TOKEN_BOT_CUA_BAN_VAO_DAY":
         return
-    data = query.data
-    user_id = query.from_user.id
-    user = get_user(user_id)
-    if data.startswith("nap_amt_"):
-        amount = int(data.replace("nap_amt_", ""))
-        await query.answer()
-        await gui_thong_tin_nap(query.message, context, user_id, amount)
+    try:
+        requests.post(
+            f"{BASE_URL}/answerCallbackQuery",
+            json={"callback_query_id": callback_id, "text": text, "show_alert": False},
+            timeout=10,
+        )
+    except Exception:
+        pass
+
+
+def send_dice_value(chat_id, emoji: str = "🎲") -> int:
+    if BOT_TOKEN and BOT_TOKEN != "DAN_TOKEN_BOT_CUA_BAN_VAO_DAY":
+        try:
+            r = requests.post(f"{BASE_URL}/sendDice", json={"chat_id": chat_id, "emoji": emoji}, timeout=15)
+            if r.ok:
+                v = int(r.json().get("result", {}).get("dice", {}).get("value", 0))
+                if 1 <= v <= 6:
+                    return v
+        except Exception:
+            pass
+    return random.randint(1, 6)
+
+
+def is_admin(user_obj: dict | None) -> bool:
+    if not user_obj or not ADMIN_ID:
+        return False
+    return str(user_obj.get("id", "")).strip() == str(ADMIN_ID).strip()
+
+
+def ensure_user_fields(user: dict, user_obj: dict | None = None) -> dict:
+    today_str = datetime.now(VN_TZ).strftime("%d/%m/%Y")
+    if user_obj:
+        full_name = (
+            f"{user_obj.get('first_name', '')} {user_obj.get('last_name', '')}".strip()
+            or user_obj.get("username")
+            or "Người chơi"
+        )
+        user["name"] = full_name
+        uname = (user_obj.get("username") or "").strip()
+        if uname:
+            user["username"] = f"@{uname}"
+        elif not user.get("username"):
+            user["username"] = full_name
+
+    user.setdefault("name", "Người chơi")
+    user.setdefault("username", "Người chơi")
+    user.setdefault("balance", 0)
+    user.setdefault("vip_points", 0)
+    user.setdefault("vip_level", "VIP 1 (Bạc)")
+    user.setdefault("bet_today", 0)
+    user.setdefault("bet_week", 0)
+    user.setdefault("total_bet", 0)
+    user.setdefault("total_deposit", 0)
+    user.setdefault("total_withdraw", 0)
+    user.setdefault("win_streak", 0)
+    user.setdefault("lose_streak", 0)
+    user.setdefault("stat_date", today_str)
+    if user.get("stat_date") != today_str:
+        user["bet_today"] = 0
+        user["stat_date"] = today_str
+
+    user.setdefault("bank", None)
+    user.setdefault("bank_locked", False)
+    user.setdefault("withdraw_target", 0)
+    user.setdefault("withdraw_wagered", 0)
+
+    user.setdefault("referrer_id", None)
+    user.setdefault("referrals", [])
+    user.setdefault("valid_event_refs", 0)
+    user.setdefault("claimed_ref_chests", 0)
+    user.setdefault("ref_commission_today", 0)
+    user.setdefault("ref_commission_total", 0)
+    user.setdefault("ref_claimable", 0)
+    user.setdefault("ref_stat_date", today_str)
+    if user.get("ref_stat_date") != today_str:
+        user["ref_commission_today"] = 0
+        user["ref_stat_date"] = today_str
+
+    user.setdefault("chat_msg_today", 0)
+    user.setdefault("chat_stat_date", today_str)
+    user.setdefault("last_chat_text", "")
+    if user.get("chat_stat_date") != today_str:
+        user["chat_msg_today"] = 0
+        user["chat_stat_date"] = today_str
+
+    return user
+
+
+def ensure_user(data: dict, user_obj: dict | None) -> tuple[str, dict]:
+    users = data.setdefault("users", {})
+    uid = str((user_obj or {}).get("id", "0"))
+    if uid not in users or not isinstance(users[uid], dict):
+        users[uid] = {}
+    ensure_user_fields(users[uid], user_obj)
+    return uid, users[uid]
+
+
+def record_wager(user: dict, amount: int) -> None:
+    ensure_user_fields(user)
+    amt = int(amount)
+    user["bet_today"] = int(user.get("bet_today", 0)) + amt
+    user["bet_week"] = int(user.get("bet_week", 0)) + amt
+    user["total_bet"] = int(user.get("total_bet", 0)) + amt
+    user["withdraw_wagered"] = int(user.get("withdraw_wagered", 0)) + amt
+    user["vip_points"] = int(user.get("vip_points", 0)) + max(1, amt // 10_000)
+
+
+def apply_deposit_wager_req(user: dict, deposit_amount: int) -> None:
+    ensure_user_fields(user)
+    amt = int(deposit_amount)
+    user["total_deposit"] = int(user.get("total_deposit", 0)) + amt
+    user["withdraw_target"] = int(user.get("withdraw_target", 0)) + (amt * WAGER_MULTIPLIER)
+
+
+def record_ref_loss_commission(data: dict, player_user: dict, loss_amount: int) -> None:
+    ref_uid = player_user.get("referrer_id")
+    if not ref_uid:
         return
-    if data == "nap_tien":
-        await query.answer()
-        await query.message.reply_text(build_nap_menu_text(), parse_mode="Markdown", reply_markup=build_nap_menu_markup())
+    ref_user = data.get("users", {}).get(str(ref_uid))
+    if not isinstance(ref_user, dict):
         return
-    if data == "lich_su_phien":
-        recent = history_sessions[-10:]
-        lines = "\n".join(f"• #{s['session']} | {s['d1']} {s['d2']} {s['d3']} | {s['tx']} {s['cl']} ({s['time']})" for s in reversed(recent)) or "Chưa có phiên."
-        await query.answer()
-        await query.message.reply_text(f"📜 **LỊCH SỬ XX — KK88 TRI ÂN**\n{lines}\n👉 {HISTORY_CHANNEL_URL}", parse_mode="Markdown", reply_markup=build_history_channel_markup())
+    ensure_user_fields(ref_user)
+    comm = int(round(int(loss_amount) * REF_COMMISSION_RATE))
+    if comm > 0:
+        ref_user["ref_commission_today"] = int(ref_user.get("ref_commission_today", 0)) + comm
+        ref_user["ref_commission_total"] = int(ref_user.get("ref_commission_total", 0)) + comm
+        ref_user["ref_claimable"] = int(ref_user.get("ref_claimable", 0)) + comm
+
+
+def record_group_interaction(data: dict, chat_type: str, uid: str, user: dict, text: str, user_obj: dict | None) -> None:
+    if chat_type not in ("group", "supergroup"):
         return
-    if data == "ls_nap":
-        msg = "📈 **LS NẠP**\n" + ("\n".join(str(x) for x in user.get("history_nap", [])[-10:]) or "Chưa có.")
-    elif data == "ls_rut":
-        msg = "📉 **LS RÚT**\n" + ("\n".join(str(x) for x in user.get("history_rut", [])[-10:]) or "Chưa có.")
-    elif data == "ls_choi":
-        msg = "📊 **LS CHƠI**\n" + ("\n".join(str(x) for x in user.get("history_choi", [])[-10:]) or "Chưa có.")
-    elif data == "vip_info":
-        update_vip(user)
-        msg = f"👑 **VIP**: {user['vip_level']} (Điểm: {user['vip_points']})"
+    clean = (text or "").strip()
+    if not clean or clean.startswith("/"):
+        return
+    ensure_user_fields(user, user_obj)
+    if len(clean) < 2 or clean.lower() == str(user.get("last_chat_text", "")).lower():
+        return
+    compact = clean.replace(" ", "")
+    if len(compact) >= 4 and len(set(compact)) == 1:
+        return
+    user["last_chat_text"] = clean
+    user["chat_msg_today"] = int(user.get("chat_msg_today", 0)) + 1
+def send_start_menu(chat_id, uid: str, user: dict) -> None:
+    ensure_user_fields(user)
+    send_message(
+        chat_id,
+        f"✔️ ID của bạn là <code>{uid}</code>\n\n"
+        f"🏛 Tham gia Room TX để săn hũ và nhận giftcode hằng ngày {GROUP_LINK}",
+    )
+    send_message_markup(
+        chat_id,
+        "💨 Tham gia kênh thông báo để nhận code hàng ngày 🔽",
+        {"inline_keyboard": [[{"text": "🎁 KÊNH PHÁT CODE", "url": CODE_CHANNEL_LINK}]]},
+    )
+    reply_keyboard = {
+        "keyboard": [
+            [{"text": "Danh sách game"}, {"text": "Tài Khoản"}],
+            [{"text": "Nạp Tiền"}, {"text": "Rút Tiền"}],
+            [{"text": "Giới Thiệu"}, {"text": "Đua top"}],
+            [{"text": "Event"}, {"text": "Lệnh"}],
+        ],
+        "resize_keyboard": True,
+        "is_persistent": True,
+    }
+    send_message_markup(
+        chat_id,
+        f"💰 Số dư hiện tại: <b>{_fmt_dot(user.get('balance', 0))}</b> | 👑 VIP: <b>{_fmt_dot(user.get('vip_points', 0))}</b>",
+        reply_keyboard,
+    )
+
+
+def send_game_list_menu(chat_id) -> None:
+    game_keyboard = {
+        "inline_keyboard": [
+            [{"text": "Tài Xỉu Tranh Bá", "callback_data": "game:tx_tranh_ba"}],
+            [{"text": "Tài Xỉu Săn Hũ", "callback_data": "game:tx_san_hu"}],
+            [{"text": "Xúc Xắc", "callback_data": "game:xuc_xac"}, {"text": "Bầu Cua", "callback_data": "game:bau_cua"}],
+            [{"text": "Chẵn Lẻ Tele", "callback_data": "game:chan_le_tele"}, {"text": "Slot Tele", "callback_data": "game:slot_tele"}],
+            [{"text": "Bóng Đá", "callback_data": "game:bong_da"}, {"text": "Bóng Rổ", "callback_data": "game:bong_ro"}],
+            [{"text": "SOLO Xúc Xắc", "callback_data": "game:solo_xx"}, {"text": "Kéo Búa Bao", "callback_data": "game:kbb"}],
+            [{"text": "Lô Đề", "callback_data": "game:lo_de"}, {"text": "Slot JILI", "callback_data": "game:slot_jili"}],
+            [{"text": "LIVE Casino", "callback_data": "game:live_casino"}, {"text": "Slot PG", "callback_data": "game:slot_pg"}],
+        ]
+    }
+    send_message_markup(chat_id, "Vui lòng chọn Game", game_keyboard)
+
+
+def send_help(chat_id) -> None:
+    help_text = (
+        "📖 <b>DANH SÁCH LỆNH BOT</b>\n\n"
+        "<b>🔥 TÀI XỈU SĂN HŨ</b>\n"
+        "• <code>T/X/C/L [tiền]</code> — Tài / Xỉu / Chẵn / Lẻ\n"
+        "• <code>TT/XX/CC/LL [tiền]</code> — Cược ẩn danh\n"
+        "• <code>T2/X2/C2/L2 [tiền]</code> — Cược x2.3 (thua tổng 9-12)\n"
+        "• <code>TC/CT/TL/LT/XC/CX/XL/LX [tiền]</code> — Xiên x3\n"
+        "• <code>D1 [mặt] [tiền]</code> | <code>D2 [2 mặt] [tiền]</code> | <code>D3 [tổng] [tiền]</code>\n"
+        "• <code>/lamcai [tiền]</code> | <code>/nhanthuong</code>\n\n"
+        "<b>🎮 MINI-GAME &amp; PHÒNG SOLO</b>\n"
+        "• <code>XXC/XXL/XXT [tiền]</code> — Xúc xắc nhanh\n"
+        "• <code>BAU CUA [mặt] [tiền]</code> hoặc <code>[MẶT] [tiền]</code> — Bầu cua\n"
+        "• Gửi icon <code>🎰</code> — Slot Tele\n"
+        "• <code>BD [tiền]</code> | <code>BR [tiền]</code> — Bóng đá / Bóng rổ\n"
+        "• <code>solo [tiền]</code> | <code>/solo [mã]</code> | <code>/huy [mã]</code> — Solo xúc xắc\n"
+        "• <code>/kbb [tiền]</code> | <code>solokbb [tiền]</code> | <code>/solokbb [mã]</code>\n"
+        "• <code>/lo</code>, <code>/de</code>, <code>/xienhai</code>, <code>/xienba</code>, <code>/xienbon</code>\n\n"
+        "<b>💰 TÀI KHOẢN &amp; KHÁC</b>\n"
+        "• <code>/nap [tiền]</code> | <code>/rut [tiền]</code> hoặc <code>/rut all</code>\n"
+        "• <code>/caidatbank [stk] [tên ngân hàng] [tên chủ tk]</code>\n"
+        "• <code>/ref</code> | <code>/help</code>"
+    )
+    send_message(chat_id, help_text)
+def build_vietqr_url(amount: int, memo: str) -> str:
+    acc_name = urllib.parse.quote(BANK_HOLDER)
+    add_info = urllib.parse.quote(memo)
+    return (
+        f"https://img.vietqr.io/image/{BANK_BIN}-{BANK_ACCOUNT}-compact2.png"
+        f"?amount={int(amount)}&addInfo={add_info}&accountName={acc_name}"
+    )
+
+
+def create_deposit_order(data: dict, chat_id, user_obj: dict, amount: int) -> None:
+    if amount < MIN_DEPOSIT or amount > MAX_DEPOSIT:
+        send_message(chat_id, f"❌ Số tiền nạp phải từ <b>{_fmt_vnd(MIN_DEPOSIT)}</b> đến <b>{_fmt_vnd(MAX_DEPOSIT)}</b>.")
+        return
+
+    uid, _ = ensure_user(data, user_obj)
+    deposits = data.setdefault("deposits", {})
+    while True:
+        suffix = "".join(random.choices("0123456789ABCDEF", k=8))
+        memo = f"NAP{uid}{suffix}"[-14:]
+        if memo not in deposits:
+            break
+
+    deposits[memo] = {
+        "code": memo, "uid": uid,
+        "name": user_obj.get("first_name") or user_obj.get("username") or "Người chơi",
+        "amount": int(amount), "status": "pending",
+        "created_at": datetime.now(VN_TZ).strftime("%d/%m/%Y %H:%M:%S"),
+    }
+    save_data(data)
+
+    amt_plain = _fmt_dot(amount)
+    caption = (
+        f"📌 Lệnh nạp <b>{_fmt_vnd(amount)}</b> đã tạo.\n\n"
+        f"🏦 Ngân hàng: <b>{BANK_NAME}</b>\n"
+        f"💳 Số TK: <code>{BANK_ACCOUNT}</code>\n"
+        f"👤 Chủ TK: <b>{BANK_HOLDER}</b>\n"
+        f"💵 Số tiền: <b>{amt_plain}</b>\n"
+        f"📝 Nội dung nạp: <code>{memo}</code>\n"
+        f"⏳ Hiệu lực: <b>10 phút</b>\n\n"
+        f"✅ Sau khi chuyển khoản thành công 3p chưa nhận được tiền liên hệ hỗ trợ bên dưới."
+    )
+    markup = {"inline_keyboard": [[{"text": "Hỗ trợ", "url": SUPPORT_LINK}]]}
+    qr_url = build_vietqr_url(amount, memo)
+    try:
+        resp = requests.post(
+            f"{BASE_URL}/sendPhoto",
+            json={"chat_id": chat_id, "photo": qr_url, "caption": caption, "parse_mode": "HTML", "reply_markup": markup},
+            timeout=20,
+        )
+        if resp.ok:
+            return
+    except Exception:
+        pass
+    send_message_markup(chat_id, f"🔗 Link mã QR: {qr_url}\n\n{caption}", markup)
+
+
+def send_deposit_menu(chat_id) -> None:
+    text = (
+        "💳 <b>Chọn mệnh giá nạp tiền</b>\n\n"
+        f"Nạp tối thiểu: <b>{_fmt_vnd(MIN_DEPOSIT)}</b>\n"
+        f"Nạp tối đa: <b>{_fmt_vnd(MAX_DEPOSIT)}</b>\n\n"
+        "Bấm vào button dưới để nạp tiền qua <b>Chuyển khoản Ngân hàng</b>\n\n"
+        "➡️ <b>Cách lấy thông tin nạp:</b>\n"
+        "✨ Gõ lệnh: <code>/nap số_tiền</code>\n"
+        "Ví dụ: <code>/nap 100000</code>\n\n"
+        "✨ Hoặc bấm nút số tiền bên dưới để lấy nhanh.\n\n"
+        "⚠️ <b>Lưu ý:</b>\n"
+        "✅ Chuyển đúng <b>SỐ TIỀN</b> và <b>NỘI DUNG</b> được cung cấp.\n"
+        "✅ Mỗi lần nạp cần lấy thông tin <b>MỚI</b>.\n"
+        "⭕ Không dùng thông tin cũ cho giao dịch sau.\n"
+        f"🎁 Nạp tối thiểu: <b>{_fmt_vnd(MIN_DEPOSIT)}</b>"
+    )
+    rows = [[{"text": _fmt_vnd(amt), "callback_data": f"nap:{amt}"} for amt in row] for row in DEPOSIT_PRESETS]
+    send_message_markup(chat_id, text, {"inline_keyboard": rows})
+
+
+def send_withdraw_menu(chat_id, uid: str, user: dict) -> None:
+    ensure_user_fields(user)
+    bank = user.get("bank")
+    if isinstance(bank, dict) and bank.get("stk"):
+        b_name = bank.get("bank_name") or bank.get("bank_code") or ""
+        bank_block = f"🏦 Ngân hàng: <b>{b_name}</b>\n💳 Số TK: <code>{bank.get('stk', '')}</code>\n👤 Chủ TK: <b>{bank.get('holder', '')}</b>"
     else:
-        msg = "ℹ️ Đã ghi nhận."
-    await query.answer()
-    await query.message.reply_text(msg, parse_mode="Markdown")
+        bank_block = "<i>Chưa cài đặt — dùng /caidatbank [stk] [tên ngân hàng] [tên chủ tk]</i>"
+
+    target = int(user.get("withdraw_target", 0))
+    wagered = int(user.get("withdraw_wagered", 0))
+    status_line = "✅ <b>Đủ điều kiện rút</b>" if wagered >= target else "❌ <b>Chưa đủ điều kiện vui lòng cược tiếp</b>"
+
+    send_message(
+        chat_id,
+        "🧾 <b>THÔNG TIN RÚT TIỀN</b>\n\n"
+        "STK đã cài đặt của bạn:\n"
+        f"{bank_block}\n\n"
+        "Để đổi STK vui lòng liên hệ Admin.\n\n"
+        "💸 <b>Rút tiền về tài khoản trên:</b>\n"
+        "• <code>/rut [số tiền]</code> - VD: <code>/rut 50000</code>\n"
+        "• <code>/rut all</code> - Rút tối đa phần khả dụng (đã trừ phí 1%)\n\n"
+        "📋 <b>Điều kiện rút tiền:</b>\n"
+        f"• Vòng cược: <b>x{WAGER_MULTIPLIER}</b>\n"
+        "• Cược đủ mốc tiền nạp\n"
+        f"• Mốc cược cần đủ: <b>{_fmt_dot(target)}</b>\n"
+        f"• Hiện đã cược: <b>{_fmt_dot(wagered)}</b>\n\n"
+        f"{status_line}",
+    )
 
 
-async def settle_taixiu_session(application, session_id: int, tx_label: str, cl_label: str):
-    winning_doors = {"T" if tx_label == "TÀI" else "X", "C" if cl_label == "CHẴN" else "L"}
-    for uid, bets in list(user_session_bets.items()):
-        u = get_user(uid)
-        total_wager = sum(bets.values())
-        won_amt = 0
-        for door, amt in bets.items():
-            if door in winning_doors and amt > 0:
-                won_amt += int(amt * 1.95)
-        if won_amt > 0:
-            u["balance"] += won_amt
-        u["history_choi"].append({"game": "TX", "session": session_id, "bets": bets, "won": won_amt, "time": datetime.now().strftime("%H:%M")})
-        u["history_choi"] = u["history_choi"][-100:]
-        if total_wager > 0:
-            try:
-                await application.bot.send_message(
-                    chat_id=uid,
-                    text=f"🎲 **KK88 TRI ÂN — Phiên #{session_id}** ({tx_label} {cl_label})\n• Tổng cược: `{total_wager:,}đ`\n• Thắng trả về: `{won_amt:,}đ`\n• Ví hiện tại: `{u['balance']:,}đ`",
-                    parse_mode="Markdown",
-                )
-            except Exception:
-                pass
-    save_data()
-
-
-async def settle_baccarat_session(application, session_id: int, win_door: str):
-    for uid, bets in list(user_bac_session_bets.items()):
-        u = get_user(uid)
-        total_wager = sum(bets.values())
-        won_amt = 0
-        for door, amt in bets.items():
-            if door == win_door and amt > 0:
-                won_amt += amt * 8 if door == "H" else int(amt * 1.95)
-        if won_amt > 0:
-            u["balance"] += won_amt
-        u["history_choi"].append({"game": "BACCARAT", "session": session_id, "bets": bets, "won": won_amt, "time": datetime.now().strftime("%H:%M")})
-        u["history_choi"] = u["history_choi"][-100:]
-        if total_wager > 0:
-            try:
-                await application.bot.send_message(
-                    chat_id=uid,
-                    text=f"🃏 **BACCARAT — Phiên #{session_id}** (Thắng: `{win_door}`)\n• Tổng cược: `{total_wager:,}đ`\n• Thắng: `{won_amt:,}đ`\n• Ví: `{u['balance']:,}đ`",
-                    parse_mode="Markdown",
-                )
-            except Exception:
-                pass
-    save_data()
-
-
-async def taixiu_loop(application):
-    global is_loop_running, is_betting_open, current_session, session_bets, user_session_bets, user_session_total_bet, huvang_pool, forced_dice_result, history_sessions
-    if is_loop_running:
+def handle_caidatbank(data: dict, chat_id, uid: str, user: dict, args: list[str]) -> None:
+    ensure_user_fields(user)
+    if user.get("bank_locked") or (isinstance(user.get("bank"), dict) and user["bank"].get("stk")):
+        send_message(
+            chat_id,
+            "❌ Mỗi tài khoản chỉ được cài đặt ngân hàng <b>1 lần duy nhất</b>.\n"
+            "Muốn đổi hoặc thêm ngân hàng khác, vui lòng nhắn <b>Admin</b>.",
+        )
         return
-    is_loop_running = True
+    if len(args) < 3:
+        send_message(
+            chat_id,
+            "❌ Sai cú pháp!\nDùng: <code>/caidatbank [stk] [tên ngân hàng] [tên chủ tk]</code>",
+        )
+        return
+    stk = args[0].strip()
+    bank_name = args[1].strip().upper()
+    holder = " ".join(args[2:]).strip().upper()
+    if not stk or not bank_name or not holder:
+        send_message(chat_id, "❌ Vui lòng nhập đầy đủ <b>STK</b>, <b>tên ngân hàng</b> và <b>tên chủ tài khoản</b>.")
+        return
+
+    user["bank"] = {"stk": stk, "bank_code": bank_name, "bank_name": bank_name, "holder": holder}
+    user["bank_locked"] = True
+    save_data(data)
+    send_message(
+        chat_id,
+        "✅ <b>Cập nhật ngân hàng rút tiền thành công!</b>\n\n"
+        f"🏦 Ngân hàng: <b>{bank_name}</b>\n"
+        f"💳 Số TK: <code>{stk}</code>\n"
+        f"👤 Chủ TK: <b>{holder}</b>\n\n"
+        "⚠️ <i>Mỗi nick chỉ được cài đặt 1 lần duy nhất. Muốn đổi/thêm ngân hàng khác vui lòng liên hệ Admin.</i>",
+    )
+
+
+def handle_rut(data: dict, chat_id, uid: str, user: dict, args: list[str]) -> None:
+    ensure_user_fields(user)
+    if not args:
+        send_withdraw_menu(chat_id, uid, user)
+        return
+    bank = user.get("bank")
+    if not isinstance(bank, dict) or not bank.get("stk"):
+        send_message(chat_id, "❌ Bạn chưa cài đặt STK! Dùng <code>/caidatbank [stk] [tên ngân hàng] [tên chủ tk]</code>.")
+        return
+    target = int(user.get("withdraw_target", 0))
+    wagered = int(user.get("withdraw_wagered", 0))
+    if wagered < target:
+        send_message(
+            chat_id,
+            "❌ <b>Chưa đủ điều kiện vui lòng cược tiếp</b>\n"
+            f"• Mốc cược cần đủ: <b>{_fmt_dot(target)}</b>\n"
+            f"• Hiện đã cược: <b>{_fmt_dot(wagered)}</b>",
+        )
+        return
+
+    bal = int(user.get("balance", 0))
+    raw = args[0].strip().lower().replace(".", "").replace(",", "")
+    if raw == "all":
+        if bal <= 0:
+            send_message(chat_id, "❌ Số dư hiện bằng <b>0</b>.")
+            return
+        deduct = bal
+    else:
+        if not raw.isdigit() or int(raw) <= 0:
+            send_message(chat_id, "❌ Cú pháp: <code>/rut [số tiền]</code> hoặc <code>/rut all</code>")
+            return
+        deduct = int(raw)
+        if deduct > bal:
+            send_message(chat_id, f"❌ Số dư không đủ! Hiện có: <b>{_fmt_dot(bal)}</b>.")
+            return
+
+    fee = int(deduct * WITHDRAW_FEE_RATE)
+    receive = deduct - fee
+    user["balance"] = bal - deduct
+    user["withdraw_target"] = 0
+    user["withdraw_wagered"] = 0
+
+    withdraws = data.setdefault("withdraws", {})
     while True:
-        try:
-            session_bets = {"T": 0, "X": 0, "C": 0, "L": 0}
-            user_session_bets = {}
-            user_session_total_bet = {}
-            is_betting_open = True
-            await application.bot.send_message(chat_id=GROUP_CHAT_ID, text=build_open_tx_message(current_session), parse_mode="Markdown")
-            for remaining in range(45, 0, -1):
-                if remaining in (30, 15, 5):
-                    await application.bot.send_message(chat_id=GROUP_CHAT_ID, text=f"⏳ **KK88 TRI ÂN** — Phiên XX #{current_session} còn **{remaining}s**!", parse_mode="Markdown")
-                await asyncio.sleep(1)
-            is_betting_open = False
-            await application.bot.send_message(chat_id=GROUP_CHAT_ID, text=f"🎲 **KK88 TRI ÂN** — Hết giờ cược phiên XX #{current_session}! Đang tung xúc xắc...", parse_mode="Markdown")
-            dice_msg_1 = await application.bot.send_dice(chat_id=GROUP_CHAT_ID, emoji="🎲")
-            dice_msg_2 = await application.bot.send_dice(chat_id=GROUP_CHAT_ID, emoji="🎲")
-            dice_msg_3 = await application.bot.send_dice(chat_id=GROUP_CHAT_ID, emoji="🎲")
-            await asyncio.sleep(4)
-            if forced_dice_result and len(forced_dice_result) == 3:
-                d1, d2, d3 = forced_dice_result
-                forced_dice_result = None
+        suffix = "".join(random.choices("0123456789ABCDEF", k=7))
+        code = f"RUT{uid}{suffix}"[-13:]
+        if code not in withdraws:
+            break
+
+    withdraws[code] = {
+        "code": code, "uid": uid, "name": user.get("name", "Người chơi"),
+        "amount": deduct, "fee": fee, "receive": receive, "bank": bank,
+        "status": "pending", "created_at": datetime.now(VN_TZ).strftime("%d/%m/%Y %H:%M:%S"),
+    }
+    save_data(data)
+    send_message(
+        chat_id,
+        f"✅ Đã tạo lệnh rút <code>{code}</code>\n"
+        f"• Tiền trừ: <b>{_fmt_dot(deduct)}</b> | Phí (1%): <b>{_fmt_dot(fee)}</b>\n"
+        f"• Thực nhận: <b>{_fmt_dot(receive)}</b> — <b>Chờ duyệt</b>",
+    )
+
+
+def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: list[str]) -> bool:
+    if cmd not in ("/duyet", "/tuchoi", "/duyetrut", "/tuchoirut"):
+        return False
+    if not is_admin(user_obj):
+        return True
+    if not args:
+        send_message(chat_id, f"❌ Cú pháp: <code>{cmd} [mã]</code>")
+        return True
+
+    code = args[0].strip().upper()
+    users = data.setdefault("users", {})
+    if cmd in ("/duyet", "/tuchoi"):
+        dep = data.setdefault("deposits", {}).get(code)
+        if not dep or dep.get("status") != "pending":
+            send_message(chat_id, "❌ Không tìm thấy đơn nạp chờ duyệt.")
+            return True
+        target_user = users.get(str(dep.get("uid")))
+        if cmd == "/duyet":
+            dep["status"] = "approved"
+            amt = int(dep.get("amount", 0))
+            if isinstance(target_user, dict):
+                ensure_user_fields(target_user)
+                target_user["balance"] = int(target_user.get("balance", 0)) + amt
+                apply_deposit_wager_req(target_user, amt)
+                send_message(dep["uid"], f"✅ Đơn nạp <code>{code}</code> (+<b>{_fmt_vnd(amt)}</b>) đã duyệt!")
+            save_data(data)
+            send_message(chat_id, f"✅ Đã duyệt nạp <code>{code}</code>.")
+        else:
+            dep["status"] = "rejected"
+            save_data(data)
+            send_message(chat_id, f"🚫 Đã từ chối nạp <code>{code}</code>.")
+        return True
+
+    if cmd in ("/duyetrut", "/tuchoirut"):
+        wd = data.setdefault("withdraws", {}).get(code)
+        if not wd or wd.get("status") != "pending":
+            send_message(chat_id, "❌ Không tìm thấy đơn rút chờ duyệt.")
+            return True
+        target_user = users.get(str(wd.get("uid")))
+        amt = int(wd.get("amount", 0))
+        if cmd == "/duyetrut":
+            wd["status"] = "approved"
+            if isinstance(target_user, dict):
+                ensure_user_fields(target_user)
+                target_user["total_withdraw"] = int(target_user.get("total_withdraw", 0)) + amt
+                send_message(wd["uid"], f"✅ Đơn rút <code>{code}</code> đã duyệt!")
+            save_data(data)
+            send_message(chat_id, f"✅ Đã duyệt rút <code>{code}</code>.")
+        else:
+            wd["status"] = "rejected"
+            if isinstance(target_user, dict):
+                ensure_user_fields(target_user)
+                target_user["balance"] = int(target_user.get("balance", 0)) + amt
+                send_message(wd["uid"], f"🚫 Đơn rút <code>{code}</code> bị từ chối, hoàn <b>{_fmt_dot(amt)}</b>.")
+            save_data(data)
+            send_message(chat_id, f"🚫 Đã từ chối rút <code>{code}</code>.")
+        return True
+    return False
+def _mask_uid(uid_str: str) -> str:
+    s = str(uid_str).strip()
+    return ("*" * len(s) + s) if len(s) <= 5 else ("*****" + s[5:])
+
+
+def _rank_emoji(idx: int) -> str:
+    return {0: "1️⃣", 1: "2️⃣", 2: "3️⃣"}.get(idx, "🏅")
+
+
+def send_account_menu(chat_id, uid: str, user: dict) -> None:
+    ensure_user_fields(user)
+    now_str = datetime.now(VN_TZ).strftime("%d/%m/%Y")
+    send_message(
+        chat_id,
+        f"✔️ ID: <code>{uid}</code>\n"
+        f"👑 Số dư: <b>{_fmt_dot(user['balance'])}</b>\n"
+        f"👑 Cấp VIP: <b>{user['vip_level']}</b>\n\n"
+        f"📈 <b>THỐNG KÊ</b>\n"
+        f"• Cược hôm nay: <b>{_fmt_dot(user['bet_today'])}</b>\n"
+        f"• Cược tuần này: <b>{_fmt_dot(user['bet_week'])}</b>\n"
+        f"• Tổng cược: <b>{_fmt_dot(user['total_bet'])}</b>\n"
+        f"• Tổng nạp: <b>{_fmt_dot(user['total_deposit'])}</b>\n"
+        f"• Tổng rút: <b>{_fmt_dot(user['total_withdraw'])}</b>\n\n"
+        f"🗓 <b>{now_str}</b>\n"
+        f"• Chuỗi thắng: <b>{int(user['win_streak'])}</b>\n"
+        f"• Chuỗi thua: <b>{int(user['lose_streak'])}</b>",
+    )
+
+
+def send_top_menu(data: dict, chat_id, uid: str, user: dict) -> None:
+    ensure_user_fields(user)
+    now_str = datetime.now(VN_TZ).strftime("%d/%m/%Y")
+    reward_lines = [f"{_rank_emoji(i)} Top {i + 1}: <b>{_fmt_dot(TOP_DAILY_REWARDS[i])}</b>" for i in range(10)]
+    send_message(chat_id, "🔥 <b>TOP CƯỢC NGÀY</b> 🔥\n🕒 Trả thưởng lúc <b>00:00</b> mỗi ngày\n\n" + "\n".join(reward_lines))
+
+    users_dict = data.get("users", {})
+    ranked = []
+    for u_id, u_info in users_dict.items():
+        if isinstance(u_info, dict):
+            ensure_user_fields(u_info)
+            ranked.append((str(u_id), int(u_info.get("bet_today", 0))))
+    ranked.sort(key=lambda x: x[1], reverse=True)
+
+    rank_lines = []
+    for i in range(10):
+        icon = _rank_emoji(i)
+        if i < len(ranked) and ranked[i][1] > 0:
+            u_id, b_val = ranked[i]
+            rank_lines.append(f"{icon} Top {i + 1}: <code>{_mask_uid(u_id)}</code> | <b>{_fmt_top_k(b_val)}</b>")
+        else:
+            rank_lines.append(f"{icon} Top {i + 1}: <code>*****00000</code> | <b>0 k</b>")
+
+    my_bet = int(user.get("bet_today", 0))
+    if my_bet > 0:
+        pos = next((idx + 1 for idx, (u_id, _) in enumerate(ranked) if u_id == str(uid)), len(ranked) + 1)
+        my_rank = f"Top {pos}"
+    else:
+        my_rank = "Chưa có cược hôm nay"
+
+    send_message(
+        chat_id,
+        f"🔥 <b>TOP CƯỢC NGÀY {now_str}</b> 🔥\n\n"
+        + "\n".join(rank_lines)
+        + f"\n\n📌 Thứ hạng của bạn: <b>{my_rank}</b>",
+    )
+
+
+def send_referral_menu(chat_id, uid: str, user: dict) -> None:
+    ensure_user_fields(user)
+    invite_link = f"https://t.me/{REF_BOT_USERNAME}?start={uid}"
+    share_msg = urllib.parse.quote(f"Tham gia @{REF_BOT_USERNAME} cùng mình: {invite_link}")
+    share_url = f"https://t.me/share/url?url={urllib.parse.quote(invite_link)}&text={share_msg}"
+
+    text = (
+        f"<b>GIỚI THIỆU BẠN — @{REF_BOT_USERNAME}</b>\n\n"
+        f"➡️ Link mời: <code>{invite_link}</code>\n\n"
+        f"🌸 Hoa hồng đệ tử: <b>2%</b> tiền cược thua đệ (không HH nạp)\n\n"
+        f"👥 Số đệ tử: <b>{len(user.get('referrals', []))}</b> | Hợp lệ event: <b>{int(user.get('valid_event_refs', 0))}</b>\n\n"
+        f"Hoa hồng hôm nay: <b>{_fmt_dot(user.get('ref_commission_today', 0))}</b>\n"
+        f"Tổng hoa hồng: <b>{_fmt_dot(user.get('ref_commission_total', 0))}</b>\n"
+        f"🎁 Có thể nhận: <b>{_fmt_dot(user.get('ref_claimable', 0))}</b>\n"
+        f"• Nhận tối thiểu: <b>{_fmt_dot(REF_MIN_CLAIM)}</b>"
+    )
+    markup = {
+        "inline_keyboard": [
+            [{"text": "Nhận hoa hồng", "callback_data": "ref:claim"}],
+            [{"text": "Chia sẻ ngay", "url": share_url}],
+            [{"text": "Rương đệ tử 28-58k", "callback_data": "ref:chest"}],
+        ]
+    }
+    send_message_markup(chat_id, text, markup)
+
+
+def send_event_interaction_menu(data: dict, chat_id, uid: str, user: dict, user_obj: dict | None = None) -> None:
+    ensure_user_fields(user, user_obj)
+    users_dict = data.get("users", {})
+    entries = []
+    for u_id, u_info in users_dict.items():
+        if isinstance(u_info, dict):
+            ensure_user_fields(u_info)
+            label = (u_info.get("username") or u_info.get("name") or f"ID {u_id}").strip()
+            entries.append((str(u_id), label, int(u_info.get("chat_msg_today", 0))))
+    entries.sort(key=lambda x: x[2], reverse=True)
+
+    rank_lines = []
+    for i in range(10):
+        badge = _rank_emoji(i) if i < 3 else f"<b>{i + 1}.</b>"
+        rw = _fmt_vnd(EVENT_INTERACTION_REWARDS[i])
+        if i < len(entries) and entries[i][2] > 0:
+            _, u_label, cnt = entries[i]
+            rank_lines.append(f"{badge} <b>{u_label}</b> · <b>{cnt}</b> tin · 🎁 <b>{rw}</b>")
+        else:
+            rank_lines.append(f"{badge} <i>Chưa có</i> · <b>0</b> tin · 🎁 <b>{rw}</b>")
+
+    my_cnt = int(user.get("chat_msg_today", 0))
+    if my_cnt > 0:
+        pos = next((idx + 1 for idx, (u_id, _, _) in enumerate(entries) if u_id == str(uid)), len(entries) + 1)
+        my_rank_line = f"#{pos} · <b>{my_cnt}</b> tin"
+    else:
+        my_rank_line = f"Chưa xếp hạng · <b>{my_cnt}</b> tin"
+
+    send_message(
+        chat_id,
+        "🏆 <b>TOP TƯƠNG TÁC HÔM NAY</b>\n\n"
+        "📌 Tính theo số tin nhắn hợp lệ trong nhóm bot tương tác.\n\n"
+        "1️⃣ Top 1 · <b>50.000đ</b>\n"
+        "2️⃣ Top 2 · <b>30.000đ</b>\n"
+        "3️⃣ Top 3 · <b>20.000đ</b>\n"
+        "🏅 Top 4 · <b>10.000đ</b>\n"
+        "🎖 Top 5–10 · <b>5.000đ</b>\n\n"
+        "⏱ Xếp hạng và chốt thưởng theo ngày.\n"
+        "📋 <b>Xếp hạng nhóm hiện tại</b>\n"
+        + "\n".join(rank_lines)
+        + f"\n\n🐒 Thứ hạng hiện tại của bạn: <b>{my_rank_line}</b>\n\n"
+        "⚠️ <b>Lưu ý chương trình</b>\n"
+        "⚡ Nghiêm cấm spam, gửi lặp ký tự, flood tin hoặc dùng bot/farm tương tác.\n"
+        "⚡ Chỉ tính trò chuyện tự nhiên, trao đổi và hỗ trợ thành viên trong nhóm.\n"
+        "⚡ Tin quảng cáo, chém gió vô nghĩa, copy-paste hàng loạt hoặc bị quản trị viên xóa sẽ không được tính.",
+    )
+
+
+def ensure_tx(data: dict) -> dict:
+    tx = data.setdefault("tx", {})
+    tx.setdefault("session", 228081)
+    tx.setdefault("bets", [])
+    tx.setdefault("history", [])
+    tx.setdefault("pot", 500_000)
+    tx.setdefault("phase", "idle")
+    tx.setdefault("round_start_ts", 0)
+    tx.setdefault("cai_end_ts", 0)
+    tx.setdefault("cai", None)
+    tx.setdefault("lucky_number", None)
+    tx.setdefault("lucky_reward", 0)
+    tx.setdefault("lucky_claimed_by", [])
+    return tx
+
+
+def _parse_tx_amount(token: str, balance: int) -> int | None:
+    raw = token.strip().lower().replace(" ", "")
+    if raw in ("max", "all"):
+        cap = min(max(0, int(balance)), TX_MAX_BET)
+        return cap if cap >= TX_MIN_BET else -1
+
+    m = re.fullmatch(r"(\d+(?:[.,]\d+)?)([km])", raw)
+    if m:
+        num_str, unit = m.groups()
+        if "." in num_str and "," in num_str:
+            val_float = float(num_str.replace(".", "").replace(",", "."))
+        elif "," in num_str:
+            p = num_str.split(",")
+            val_float = float(num_str.replace(",", "")) if (len(p) == 2 and len(p[1]) == 3) else float(num_str.replace(",", "."))
+        elif "." in num_str:
+            p = num_str.split(".")
+            val_float = float(num_str.replace(".", "")) if (len(p) == 2 and len(p[1]) == 3 and int(p[0]) >= 1) else float(num_str)
+        else:
+            val_float = float(num_str)
+        return int(round(val_float * (1_000 if unit == "k" else 1_000_000)))
+
+    cleaned = raw.replace(".", "").replace(",", "")
+    return int(cleaned) if cleaned.isdigit() else None
+
+
+def start_new_tx_round(data: dict, chat_id) -> None:
+    tx = ensure_tx(data)
+    now_ts = int(time.time())
+    session_id = int(tx["session"])
+    tx["phase"] = "betting"
+    tx["round_start_ts"] = now_ts
+    tx["bets"] = []
+    tx["cai"] = None
+    tx["lucky_number"] = None
+    tx["lucky_reward"] = 0
+    tx["lucky_claimed_by"] = []
+    save_data(data)
+
+    text = (
+        f"🎲 <b>{TX_BRAND_HEADER}</b>\n"
+        f"📣 <b>Xin mời đặt cược phiên XX #{session_id}</b>\n"
+        f"⏱ Thời gian: <b>{ROUND_DURATION_SEC}s</b> | Min: <b>{_fmt_dot(TX_MIN_BET)}</b> | Max mỗi bên: <b>{_fmt_dot(TX_MAX_BET)}</b>\n\n"
+        "📌 <b>Cách chơi: [Cửa cược] [số tiền]</b>\n"
+        "🔵 Tài: <code>T</code> | 🔴 Xỉu: <code>X</code> | ⚪ Chẵn: <code>C</code> | ⚫ Lẻ: <code>L</code>\n"
+        "🎭 Ẩn danh thường: <code>TT/XX/CC/LL</code>\n"
+        "🔥 <code>T2/X2/C2/L2</code> trả <b>x2.3</b>: thua tổng khi 3 XX <b>9/10/11/12</b> điểm\n"
+        "🥷 Ẩn danh CLTX2: <code>TT2/XX2/CC2/LL2</code>\n"
+        "🎯 <code>D1 [mặt]</code> x5: đoán viên đầu, VD <code>D1 4 20000</code>\n"
+        "🎯 <code>D2 [2 mặt]</code> x10: đoán viên 1 và 2 đúng thứ tự, VD <code>D2 46 20000</code>\n"
+        "🎯 <code>D3 [tổng]</code>: 9/10/11/12 x7; 8/13 x9; 7/14 x12; 6/15 x15; 5/16 x18; 4/17 x25; 3/18 x30\n"
+        "💎 Xiên <code>TC/CT/TL/LT/XC/CX/XL/LX</code> trả <b>x3</b>\n\n"
+        "✅ VD: <code>T 50000</code> hoặc <code>T 100k</code>"
+    )
+    send_message_markup(chat_id, text, {"inline_keyboard": [[{"text": "Vào bot chơi", "url": GROUP_LINK}]]})
+
+
+def handle_tx_bet(data: dict, chat_id, uid: str, user: dict, text: str) -> bool:
+    parts = text.strip().split()
+    if len(parts) < 2:
+        return False
+    head = parts[0].upper()
+    if head not in BASIC_ALIASES and head not in XIEN_ALIASES and head not in ("D1", "D2", "D3"):
+        return False
+
+    tx = ensure_tx(data)
+    now_ts = int(time.time())
+    if tx.get("phase") != "betting" or (
+        int(tx.get("round_start_ts", 0)) > 0 and (now_ts - int(tx["round_start_ts"])) >= ROUND_DURATION_SEC
+    ):
+        send_message(chat_id, "Hiện chưa có phiên mở cược.")
+        return True
+
+    ensure_user_fields(user)
+    bal = int(user.get("balance", 0))
+    spec = None
+
+    if head in BASIC_ALIASES and len(parts) == 2:
+        code, hidden, is_cl2 = BASIC_ALIASES[head]
+        amt = _parse_tx_amount(parts[1], bal)
+        if amt is None:
+            return False
+        if amt == -1 or amt < TX_MIN_BET:
+            send_message(chat_id, f"❌ Cược tối thiểu là <b>{_fmt_dot(TX_MIN_BET)}</b>.")
+            return True
+        if amt > TX_MAX_BET:
+            send_message(chat_id, f"❌ Cược tối đa mỗi bên là <b>{_fmt_dot(TX_MAX_BET)}</b>.")
+            return True
+        spec = {"type": code, "target": None, "hidden": hidden, "is_cl2": is_cl2, "amount": amt, "label": head}
+
+    elif head in XIEN_ALIASES and len(parts) == 2:
+        amt = _parse_tx_amount(parts[1], bal)
+        if amt is None:
+            return False
+        if amt == -1 or amt < TX_MIN_BET:
+            send_message(chat_id, f"❌ Cược tối thiểu là <b>{_fmt_dot(TX_MIN_BET)}</b>.")
+            return True
+        if amt > TX_MAX_BET:
+            send_message(chat_id, f"❌ Cược tối đa mỗi bên là <b>{_fmt_dot(TX_MAX_BET)}</b>.")
+            return True
+        spec = {"type": "XIEN", "target": XIEN_ALIASES[head], "hidden": False, "is_cl2": False, "amount": amt, "label": head}
+
+    elif head == "D1" and len(parts) == 3 and parts[1] in {"1", "2", "3", "4", "5", "6"}:
+        amt = _parse_tx_amount(parts[2], bal)
+        if amt is None:
+            return False
+        if amt == -1 or amt < TX_MIN_BET:
+            send_message(chat_id, f"❌ Cược tối thiểu là <b>{_fmt_dot(TX_MIN_BET)}</b>.")
+            return True
+        if amt > TX_MAX_BET:
+            send_message(chat_id, f"❌ Cược tối đa mỗi bên là <b>{_fmt_dot(TX_MAX_BET)}</b>.")
+            return True
+        spec = {"type": "D1", "target": parts[1], "hidden": False, "is_cl2": False, "amount": amt, "label": f"D1 {parts[1]}"}
+
+    elif head == "D2" and len(parts) == 3 and re.fullmatch(r"[1-6]{2}", parts[1]):
+        amt = _parse_tx_amount(parts[2], bal)
+        if amt is None:
+            return False
+        if amt == -1 or amt < TX_MIN_BET:
+            send_message(chat_id, f"❌ Cược tối thiểu là <b>{_fmt_dot(TX_MIN_BET)}</b>.")
+            return True
+        if amt > TX_MAX_BET:
+            send_message(chat_id, f"❌ Cược tối đa mỗi bên là <b>{_fmt_dot(TX_MAX_BET)}</b>.")
+            return True
+        spec = {"type": "D2", "target": parts[1], "hidden": False, "is_cl2": False, "amount": amt, "label": f"D2 {parts[1]}"}
+
+    elif head == "D3" and len(parts) == 3 and parts[1].isdigit() and 3 <= int(parts[1]) <= 18:
+        amt = _parse_tx_amount(parts[2], bal)
+        if amt is None:
+            return False
+        if amt == -1 or amt < TX_MIN_BET:
+            send_message(chat_id, f"❌ Cược tối thiểu là <b>{_fmt_dot(TX_MIN_BET)}</b>.")
+            return True
+        if amt > TX_MAX_BET:
+            send_message(chat_id, f"❌ Cược tối đa mỗi bên là <b>{_fmt_dot(TX_MAX_BET)}</b>.")
+            return True
+        spec = {"type": "D3", "target": parts[1], "hidden": False, "is_cl2": False, "amount": amt, "label": f"D3 {parts[1]}"}
+
+    else:
+        return False
+
+    amt = int(spec["amount"])
+    if bal < amt:
+        send_message(chat_id, f"❌ Số dư không đủ! Hiện có: <b>{_fmt_dot(bal)}</b>.")
+        return True
+
+    user["balance"] = bal - amt
+    record_wager(user, amt)
+    tx["bets"].append({
+        "uid": uid, "name": user.get("name", "Người chơi"),
+        "type": spec["type"], "target": spec["target"],
+        "hidden": spec["hidden"], "is_cl2": spec["is_cl2"],
+        "amount": amt, "label": spec["label"],
+    })
+    save_data(data)
+
+    bet_text_echo = f"{' '.join(parts[:-1]).upper()} {parts[-1].strip()}"
+    send_message(
+        chat_id,
+        f"✅ Đã nhận cược <b>{bet_text_echo}</b> phiên <b>#{tx['session']}</b>",
+    )
+    return True
+def _build_12_chart(history: list[dict]) -> str:
+    recent = history[-12:]
+    if not recent:
+        return "<i>Chưa có dữ liệu phiên</i>"
+    row_tx = "".join("🔵" if h.get("total", 0) >= 11 else "🔴" for h in recent)
+    row_cl = "".join("⚪" if (h.get("total", 0) % 2 == 0) else "⚫" for h in recent)
+    return f"{row_tx}\n{row_cl}"
+
+
+def settle_tx_and_open_cai(data: dict, chat_id) -> None:
+    tx = ensure_tx(data)
+    now_ts = int(time.time())
+    session_id = int(tx["session"])
+    bets = tx.get("bets", [])
+
+    tai_sum = sum(int(b.get("amount", 0)) for b in bets if b.get("type") == "T")
+    xiu_sum = sum(int(b.get("amount", 0)) for b in bets if b.get("type") == "X")
+    chan_sum = sum(int(b.get("amount", 0)) for b in bets if b.get("type") == "C")
+    le_sum = sum(int(b.get("amount", 0)) for b in bets if b.get("type") == "L")
+
+    send_message(
+        chat_id,
+        f"🎲 <b>{TX_BRAND_HEADER}</b>\n"
+        f"🛑 <b>Hết thời gian đặt cược phiên #{session_id}</b>\n"
+        f"🔵 TÀI: <b>{_fmt_dot(tai_sum)}</b>\n"
+        f"🔴 XỈU: <b>{_fmt_dot(xiu_sum)}</b>\n\n"
+        f"⚪ CHẴN: <b>{_fmt_dot(chan_sum)}</b>\n"
+        f"⚫ LẺ: <b>{_fmt_dot(le_sum)}</b>",
+    )
+    send_message(chat_id, f"💥 <b>Bắt đầu tung XX phiên #{session_id}</b> — <i>{TX_BRAND_HEADER}</i>")
+
+    dice = [send_dice_value(chat_id, "🎲"), send_dice_value(chat_id, "🎲"), send_dice_value(chat_id, "🎲")]
+    total = sum(dice)
+    verdict = "TÀI" if total >= 11 else "XỈU"
+    parity = "LẺ" if (total % 2 == 1) else "CHẴN"
+    dice_str = " ".join(str(d) for d in dice)
+
+    users = data.setdefault("users", {})
+    total_win = 0
+    total_lose = 0
+    pot_add = 0
+
+    for bet in bets:
+        u_info = users.get(str(bet.get("uid")))
+        stake = int(bet.get("amount", 0))
+        btype = bet.get("type")
+        target = bet.get("target")
+        is_cl2 = bool(bet.get("is_cl2", False))
+
+        won = False
+        mult = 0.0
+        if btype == "T":
+            won = total >= 11
+            mult = 2.3 if (is_cl2 and total not in (9, 10, 11, 12)) else (1.9 if not is_cl2 else 0.0)
+        elif btype == "X":
+            won = total <= 10
+            mult = 2.3 if (is_cl2 and total not in (9, 10, 11, 12)) else (1.9 if not is_cl2 else 0.0)
+        elif btype == "C":
+            won = (total % 2 == 0)
+            mult = 2.3 if (is_cl2 and total not in (9, 10, 11, 12)) else (1.9 if not is_cl2 else 0.0)
+        elif btype == "L":
+            won = (total % 2 == 1)
+            mult = 2.3 if (is_cl2 and total not in (9, 10, 11, 12)) else (1.9 if not is_cl2 else 0.0)
+        elif btype == "XIEN":
+            if target == "TC":
+                won = (total >= 11) and (total % 2 == 0)
+            elif target == "TL":
+                won = (total >= 11) and (total % 2 == 1)
+            elif target == "XC":
+                won = (total <= 10) and (total % 2 == 0)
+            elif target == "XL":
+                won = (total <= 10) and (total % 2 == 1)
+            mult = 3.0
+        elif btype == "D1" and target:
+            won = dice[0] == int(target)
+            mult = 5.0
+        elif btype == "D2" and target and len(str(target)) == 2:
+            won = (dice[0] == int(str(target)[0])) and (dice[1] == int(str(target)[1]))
+            mult = 10.0
+        elif btype == "D3" and target:
+            s_t = int(target)
+            won = total == s_t
+            mult = float(D3_MULTIPLIERS.get(s_t, 0))
+
+        if won and mult > 0:
+            payout = int(round(stake * mult))
+            total_win += payout
+            if isinstance(u_info, dict):
+                ensure_user_fields(u_info)
+                u_info["balance"] = int(u_info.get("balance", 0)) + payout
+                u_info["win_streak"] = int(u_info.get("win_streak", 0)) + 1
+                u_info["lose_streak"] = 0
+        else:
+            total_lose += stake
+            pot_add += int(stake * 0.05)
+            if isinstance(u_info, dict):
+                ensure_user_fields(u_info)
+                u_info["lose_streak"] = int(u_info.get("lose_streak", 0)) + 1
+                u_info["win_streak"] = 0
+                record_ref_loss_commission(data, u_info, stake)
+
+    tx["pot"] = int(tx.get("pot", 500_000)) + pot_add
+    history = tx.setdefault("history", [])
+    history.append({"session": session_id, "dice": dice, "total": total, "verdict": verdict, "parity": parity})
+    tx["history"] = history[-30:]
+
+    lucky_num = random.randint(0, 99)
+    lucky_reward = random.randint(10_000, 30_000)
+    tx["lucky_number"] = lucky_num
+    tx["lucky_reward"] = lucky_reward
+    tx["lucky_claimed_by"] = []
+
+    next_session = session_id + 1
+    tx["session"] = next_session
+    tx["bets"] = []
+    tx["phase"] = "cai_window"
+    tx["cai_end_ts"] = now_ts + CAI_WINDOW_SEC
+    save_data(data)
+
+    markup = {
+        "inline_keyboard": [
+            [{"text": "Nạp tiền", "callback_data": "menu:nap"}, {"text": "Lịch sử phiên", "callback_data": "tx:history"}]
+        ]
+    }
+    send_message_markup(
+        chat_id,
+        f"🎲 <b>{TX_BRAND_HEADER}</b>\n"
+        f"<b>Kết quả XX phiên #{session_id}</b>\n\n"
+        f"<b>{dice_str} ➡️ {verdict} {parity}</b>\n"
+        f"🎯 Tổng điểm xúc xắc: <b>{total}</b> (3-18)\n\n"
+        f"• Tổng thắng: <b>{_fmt_dot(total_win)}</b>\n"
+        f"• Tổng thua: <b>{_fmt_dot(total_lose)}</b>\n"
+        f"• Cộng hũ: <b>+{_fmt_dot(pot_add)}</b>\n"
+        f"• Hũ hiện tại: <b>{_fmt_dot(tx['pot'])}</b>\n\n"
+        f"📊 <b>Thống kê 12 phiên gần nhất:</b>\n{_build_12_chart(tx['history'])}",
+        markup,
+    )
+    send_message(
+        chat_id,
+        f"🍀 <b>Con số may mắn của phiên này: {lucky_num:02d}</b>\n"
+        f"🎁 Tiền thưởng: <b>{_fmt_dot(lucky_reward)}</b>\n"
+        f"Nếu 2 số cuối ID của bạn trùng số may mắn thì chat lệnh <code>/nhanthuong</code> để nhận.",
+    )
+    send_message(
+        chat_id,
+        f"👑 <b>Còn {CAI_WINDOW_SEC}s để LÀM CÁI phiên #{next_session}</b>\n\n"
+        f"✅ <code>/lamcai [số tiền]</code> ({_fmt_dot(MIN_CAI_AMOUNT)} - {_fmt_dot(MAX_CAI_AMOUNT)})\n"
+        f"⚠️ Khi làm CÁI hệ thống sẽ tạm giữ số tiền tương ứng (2x số tiền làm cái làm giới hạn trả thưởng phiên).",
+    )
+
+
+def handle_lamcai(data: dict, chat_id, uid: str, user: dict, args: list[str]) -> None:
+    tx = ensure_tx(data)
+    if tx.get("phase") != "cai_window" or int(time.time()) > int(tx.get("cai_end_ts", 0)):
+        send_message(chat_id, "❌ Hiện không trong thời gian <b>10s LÀM CÁI</b>.")
+        return
+    if tx.get("cai") is not None:
+        send_message(chat_id, "❌ Đã có người nhận làm cái phiên này.")
+        return
+    if not args:
+        send_message(chat_id, f"❌ Dùng: <code>/lamcai [số tiền]</code> ({_fmt_dot(MIN_CAI_AMOUNT)} - {_fmt_dot(MAX_CAI_AMOUNT)})")
+        return
+    raw = args[0].replace(".", "").replace(",", "").strip()
+    if not raw.isdigit():
+        send_message(chat_id, "❌ Số tiền làm cái không hợp lệ.")
+        return
+    amt = int(raw)
+    if amt < MIN_CAI_AMOUNT or amt > MAX_CAI_AMOUNT:
+        send_message(chat_id, f"❌ Tiền làm cái phải từ <b>{_fmt_dot(MIN_CAI_AMOUNT)}</b> đến <b>{_fmt_dot(MAX_CAI_AMOUNT)}</b>.")
+        return
+    ensure_user_fields(user)
+    bal = int(user.get("balance", 0))
+    if bal < amt:
+        send_message(chat_id, "❌ Số dư không đủ để làm cái.")
+        return
+    user["balance"] = bal - amt
+    tx["cai"] = {"uid": uid, "name": user.get("name", "Người chơi"), "amount": amt, "cap": amt * 2}
+    save_data(data)
+    send_message(
+        chat_id,
+        f"👑 <b>{user.get('name', 'Người chơi')}</b> đã nhận làm cái với <b>{_fmt_dot(amt)}</b> (giới hạn trả thưởng: <b>{_fmt_dot(amt * 2)}</b>).",
+    )
+
+
+def handle_nhanthuong(data: dict, chat_id, uid: str, user: dict) -> None:
+    tx = ensure_tx(data)
+    lucky_num = tx.get("lucky_number")
+    reward = int(tx.get("lucky_reward", 0))
+    claimed = tx.setdefault("lucky_claimed_by", [])
+    if lucky_num is None or reward <= 0:
+        send_message(chat_id, "❌ Hiện chưa có số may mắn khả dụng.")
+        return
+    last_two = str(uid)[-2:].zfill(2)
+    target_two = f"{int(lucky_num):02d}"
+    if last_two != target_two:
+        send_message(chat_id, f"❌ 2 số cuối ID của bạn (<code>{last_two}</code>) không trùng số may mắn <code>{target_two}</code>.")
+        return
+    if uid in claimed:
+        send_message(chat_id, "❌ Bạn đã nhận thưởng số may mắn của phiên này rồi.")
+        return
+    ensure_user_fields(user)
+    claimed.append(uid)
+    user["balance"] = int(user.get("balance", 0)) + reward
+    save_data(data)
+    send_message(chat_id, f"🍀 Chúc mừng 2 số cuối ID trùng <code>{target_two}</code>! Bạn nhận <b>{_fmt_dot(reward)}</b>.")
+
+
+def settle_daily_leaderboards_if_midnight(data: dict) -> None:
+    now_vn = datetime.now(VN_TZ)
+    if now_vn.hour != 0:
+        return
+    today_str = now_vn.strftime("%d/%m/%Y")
+    meta = data.setdefault("daily_payout_meta", {})
+    if meta.get("last_settled_date") == today_str:
+        return
+
+    users = data.get("users", {})
+    bet_entries = []
+    chat_entries = []
+    for uid, u_info in users.items():
+        if isinstance(u_info, dict):
+            b_amt = int(u_info.get("bet_today", 0))
+            c_cnt = int(u_info.get("chat_msg_today", 0))
+            if b_amt > 0:
+                bet_entries.append((str(uid), u_info, b_amt))
+            if c_cnt > 0:
+                chat_entries.append((str(uid), u_info, c_cnt))
+
+    bet_entries.sort(key=lambda x: x[2], reverse=True)
+    chat_entries.sort(key=lambda x: x[2], reverse=True)
+
+    bet_lines = []
+    for idx, (uid, u_info, _) in enumerate(bet_entries[:10]):
+        rw = TOP_DAILY_REWARDS[idx]
+        u_info["balance"] = int(u_info.get("balance", 0)) + rw
+        bet_lines.append(f"• Top {idx + 1} (<code>{_mask_uid(uid)}</code>): +<b>{_fmt_dot(rw)}</b>")
+
+    chat_lines = []
+    for idx, (uid, u_info, _) in enumerate(chat_entries[:10]):
+        rw = EVENT_INTERACTION_REWARDS[idx]
+        u_info["balance"] = int(u_info.get("balance", 0)) + rw
+        label = u_info.get("username") or _mask_uid(uid)
+        chat_lines.append(f"• Top {idx + 1} (<b>{label}</b>): +<b>{_fmt_vnd(rw)}</b>")
+
+    meta["last_settled_date"] = today_str
+    if GROUP_CHAT_ID and GROUP_CHAT_ID != "DAN_ID_NHOM_VAO_DAY":
+        msg_parts = [f"🎁 <b>TỔNG KẾT &amp; TRẢ THƯỞNG NGÀY {today_str}</b>"]
+        if bet_lines:
+            msg_parts.append("\n🔥 <b>TOP CƯỢC NGÀY:</b>\n" + "\n".join(bet_lines))
+        if chat_lines:
+            msg_parts.append("\n🏆 <b>TOP TƯƠNG TÁC:</b>\n" + "\n".join(chat_lines))
+        if len(msg_parts) > 1:
+            send_message(GROUP_CHAT_ID, "\n".join(msg_parts))
+
+
+def tick_tx_scheduler(data: dict) -> None:
+    settle_daily_leaderboards_if_midnight(data)
+    if not GROUP_CHAT_ID or GROUP_CHAT_ID == "DAN_ID_NHOM_VAO_DAY":
+        return
+    tx = ensure_tx(data)
+    now_ts = int(time.time())
+    phase = tx.get("phase", "idle")
+    if phase == "betting":
+        start_ts = int(tx.get("round_start_ts", 0))
+        if start_ts > 0 and (now_ts - start_ts) >= ROUND_DURATION_SEC:
+            settle_tx_and_open_cai(data, GROUP_CHAT_ID)
+    elif phase == "cai_window":
+        end_ts = int(tx.get("cai_end_ts", 0))
+        if end_ts > 0 and now_ts >= end_ts:
+            start_new_tx_round(data, GROUP_CHAT_ID)
+
+
+def handle_callback(cq: dict, data: dict) -> None:
+    cb_id = cq.get("id")
+    cb_data = cq.get("data", "")
+    msg = cq.get("message", {})
+    chat_id = msg.get("chat", {}).get("id")
+    from_user = cq.get("from", {})
+
+    answer_callback(cb_id, "")
+    if not chat_id:
+        return
+
+    if cb_data.startswith("game:"):
+        gkey = cb_data.split(":", 1)[1]
+        if gkey == "tx_san_hu":
+            send_message_markup(chat_id, TX_SAN_HU_TEXT, {"inline_keyboard": [[{"text": "Chơi Ngay", "url": GROUP_LINK}]]})
+            return
+        guide = GAME_GUIDES.get(gkey)
+        if guide:
+            send_message(chat_id, guide)
+        return
+
+    if cb_data == "menu:nap":
+        send_deposit_menu(chat_id)
+        return
+
+    if cb_data.startswith("nap:"):
+        raw_amt = cb_data.split(":", 1)[1]
+        if raw_amt.isdigit():
+            create_deposit_order(data, chat_id, from_user, int(raw_amt))
+        return
+
+    if cb_data.startswith("ref:"):
+        uid, user = ensure_user(data, from_user)
+        action = cb_data.split(":", 1)[1]
+        if action == "claim":
+            claimable = int(user.get("ref_claimable", 0))
+            if claimable < REF_MIN_CLAIM:
+                send_message(
+                    chat_id,
+                    f"❌ Hoa hồng có thể nhận tối thiểu là <b>{_fmt_dot(REF_MIN_CLAIM)}</b>.\n"
+                    f"• Hiện có thể nhận: <b>{_fmt_dot(claimable)}</b>",
+                )
+                return
+            user["balance"] = int(user.get("balance", 0)) + claimable
+            user["ref_claimable"] = 0
+            save_data(data)
+            send_message(chat_id, f"✅ Đã nhận <b>{_fmt_dot(claimable)}</b> hoa hồng! Số dư: <b>{_fmt_dot(user['balance'])}</b>")
+        elif action == "chest":
+            valid_cnt = int(user.get("valid_event_refs", 0))
+            claimed_cnt = int(user.get("claimed_ref_chests", 0))
+            if max(0, valid_cnt - claimed_cnt) <= 0:
+                send_message(
+                    chat_id,
+                    "📦 <b>RƯƠNG ĐỆ TỬ 28-58K</b>\n"
+                    f"• Đệ tử hợp lệ event: <b>{valid_cnt}</b>\n"
+                    "• Rương khả dụng: <b>0</b>",
+                )
+                return
+            rw = random.randint(28_000, 58_000)
+            user["claimed_ref_chests"] = claimed_cnt + 1
+            user["balance"] = int(user.get("balance", 0)) + rw
+            save_data(data)
+            send_message(chat_id, f"🎉 Bạn mở rương nhận <b>{_fmt_dot(rw)}</b>! Số dư: <b>{_fmt_dot(user['balance'])}</b>")
+        return
+
+    if cb_data == "tx:history":
+        tx = ensure_tx(data)
+        hist = tx.get("history", [])[-10:]
+        if not hist:
+            send_message(chat_id, f"🎲 <b>{TX_BRAND_HEADER}</b>\n📜 Chưa có lịch sử phiên nào.")
+            return
+        lines = [
+            f"• <b>#{h.get('session', '?')}</b>: <code>{' '.join(str(x) for x in h.get('dice', []))}</code> "
+            f"(<b>{h.get('total', 0)}</b>) ➡️ <b>{h.get('verdict', '')} {h.get('parity', '')}</b>"
+            for h in reversed(hist)
+        ]
+        send_message(chat_id, f"🎲 <b>{TX_BRAND_HEADER}</b>\n📜 <b>Lịch sử 10 phiên gần nhất:</b>\n\n" + "\n".join(lines))
+
+
+def handle_message(msg: dict, data: dict) -> None:
+    chat = msg.get("chat", {})
+    chat_id = chat.get("id")
+    chat_type = chat.get("type", "private")
+    user_obj = msg.get("from", {})
+    if not chat_id or not user_obj:
+        return
+
+    uid, user = ensure_user(data, user_obj)
+    text = (msg.get("text") or "").strip()
+    if not text:
+        return
+
+    record_group_interaction(data, chat_type, uid, user, text, user_obj)
+    lower = text.lower()
+
+    if lower == "danh sách game":
+        send_game_list_menu(chat_id)
+        return
+    if lower == "tài khoản":
+        send_account_menu(chat_id, uid, user)
+        return
+    if lower == "nạp tiền":
+        send_deposit_menu(chat_id)
+        return
+    if lower == "rút tiền":
+        send_withdraw_menu(chat_id, uid, user)
+        return
+    if lower == "giới thiệu":
+        send_referral_menu(chat_id, uid, user)
+        return
+    if lower == "đua top":
+        send_top_menu(data, chat_id, uid, user)
+        return
+    if lower == "event":
+        send_event_interaction_menu(data, chat_id, uid, user, user_obj)
+        return
+    if lower == "lệnh":
+        send_help(chat_id)
+        return
+
+    if text.startswith("/"):
+        parts = text.split()
+        cmd = parts[0].lower().split("@")[0]
+        args = parts[1:]
+
+        if handle_admin_commands(data, chat_id, user_obj, cmd, args):
+            return
+
+        if cmd == "/start":
+            if args and args[0].isdigit():
+                ref_uid = args[0]
+                if ref_uid != uid and not user.get("referrer_id"):
+                    ref_user = data.setdefault("users", {}).get(ref_uid)
+                    if isinstance(ref_user, dict):
+                        ensure_user_fields(ref_user)
+                        user["referrer_id"] = ref_uid
+                        if uid not in ref_user["referrals"]:
+                            ref_user["referrals"].append(uid)
+                        save_data(data)
+            send_start_menu(chat_id, uid, user)
+            return
+
+        if cmd in ("/help", "/menu"):
+            send_help(chat_id)
+            return
+        if cmd == "/ref":
+            send_referral_menu(chat_id, uid, user)
+            return
+        if cmd == "/nap":
+            if not args:
+                send_deposit_menu(chat_id)
+                return
+            raw_amt = args[0].replace(".", "").replace(",", "").strip()
+            if raw_amt.isdigit():
+                create_deposit_order(data, chat_id, user_obj, int(raw_amt))
             else:
-                d1 = dice_msg_1.dice.value if dice_msg_1 and dice_msg_1.dice else random.randint(1, 6)
-                d2 = dice_msg_2.dice.value if dice_msg_2 and dice_msg_2.dice else random.randint(1, 6)
-                d3 = dice_msg_3.dice.value if dice_msg_3 and dice_msg_3.dice else random.randint(1, 6)
-            total = d1 + d2 + d3
-            tx_label = "TÀI" if total >= 11 else "XỈU"
-            cl_label = "CHẴN" if total % 2 == 0 else "LẺ"
-            huvang_pool += 132
-            now_str = datetime.now().strftime("%H:%M")
-            history_sessions.append({"session": current_session, "d1": d1, "d2": d2, "d3": d3, "total": total, "tx": tx_label, "cl": cl_label, "time": now_str})
-            history_sessions = history_sessions[-200:]
-            await application.bot.send_message(
-                chat_id=GROUP_CHAT_ID,
-                text=f"🎉 KK88 TRI ÂN — Kết quả XX phiên #{current_session}\n\n| {d1} {d2} {d3}  {tx_label} {cl_label}\n| Tổng điểm xúc xắc: {total} (3-18)\n| Hũ hiện tại: {huvang_pool:,}",
-                reply_markup=build_session_result_markup(),
-            )
-            await settle_taixiu_session(application, current_session, tx_label, cl_label)
-            await publish_session_to_history_channel(application, current_session, d1, d2, d3, tx_label, cl_label)
-            current_session += 1
-            await asyncio.sleep(5)
-        except Exception as e:
-            logging.error(f"Lỗi vòng lặp Tài Xỉu: {e}")
-            await asyncio.sleep(5)
+                send_message(chat_id, "❌ Số tiền nạp không hợp lệ. VD: <code>/nap 100000</code>")
+            return
+        if cmd == "/rut":
+            handle_rut(data, chat_id, uid, user, args)
+            return
+        if cmd == "/caidatbank":
+            handle_caidatbank(data, chat_id, uid, user, args)
+            return
+        if cmd == "/lamcai":
+            handle_lamcai(data, chat_id, uid, user, args)
+            return
+        if cmd == "/nhanthuong":
+            handle_nhanthuong(data, chat_id, uid, user)
+            return
+        if cmd in ("/mophien", "/starttx") and is_admin(user_obj):
+            start_new_tx_round(data, chat_id)
+            return
+
+    handle_tx_bet(data, chat_id, uid, user, text)
 
 
-async def baccarat_loop(application):
-    global is_bac_loop_running, is_bac_betting_open, current_bac_session, bac_session_bets, user_bac_session_bets, history_bac_sessions
-    if is_bac_loop_running or not BACCARAT_GROUP_CHAT_ID:
+def run_once_poll() -> None:
+    data = load_data()
+    tick_tx_scheduler(data)
+    save_data(data)
+
+    offset = int(data.get("last_update_id", 0)) + 1
+    try:
+        r = requests.get(f"{BASE_URL}/getUpdates", params={"offset": offset, "timeout": 10}, timeout=20)
+        if not r.ok:
+            return
+        updates = r.json().get("result", [])
+    except Exception:
         return
-    is_bac_loop_running = True
-    while True:
-        try:
-            bac_session_bets = {"C": 0, "P": 0, "H": 0}
-            user_bac_session_bets = {}
-            is_bac_betting_open = True
-            await application.bot.send_message(chat_id=BACCARAT_GROUP_CHAT_ID, text=f"🃏 **BACCARAT — Mở cược phiên #{current_bac_session}**\nCược `C` (Cái) / `P` (Con) / `H` (Hòa), ví dụ `P 10k`.", parse_mode="Markdown")
-            await asyncio.sleep(35)
-            is_bac_betting_open = False
-            c_pts = random.randint(0, 9)
-            p_pts = random.randint(0, 9)
-            win_door = "H" if c_pts == p_pts else ("C" if c_pts > p_pts else "P")
-            history_bac_sessions.append({"session": current_bac_session, "C": c_pts, "P": p_pts, "win": win_door})
-            history_bac_sessions = history_bac_sessions[-100:]
-            await application.bot.send_message(chat_id=BACCARAT_GROUP_CHAT_ID, text=f"🃏 **Kết quả Baccarat #{current_bac_session}**: Cái `{c_pts}` - Con `{p_pts}` 👉 Thắng: **`{win_door}`**", parse_mode="Markdown")
-            await settle_baccarat_session(application, current_bac_session, win_door)
-            current_bac_session += 1
-            await asyncio.sleep(5)
-        except Exception as e:
-            logging.error(f"Lỗi vòng lặp Baccarat: {e}")
-            await asyncio.sleep(5)
 
+    for upd in updates:
+        upd_id = int(upd.get("update_id", 0))
+        if upd_id >= offset:
+            data["last_update_id"] = upd_id
+        if "message" in upd:
+            handle_message(upd["message"], data)
+        elif "callback_query" in upd:
+            handle_callback(upd["callback_query"], data)
 
-async def post_init(application):
-    asyncio.create_task(taixiu_loop(application))
-    asyncio.create_task(baccarat_loop(application))
-
-
-def main():
-    app_bot = ApplicationBuilder().token(TOKEN).post_init(post_init).build()
-    app_bot.add_handler(CommandHandler("start", start))
-    app_bot.add_handler(CommandHandler("sodu", sodu_command))
-    app_bot.add_handler(CommandHandler("nap", nap_command))
-    app_bot.add_handler(CommandHandler("rut", rut_command))
-    app_bot.add_handler(CommandHandler("chuyen", chuyen_command))
-    app_bot.add_handler(CommandHandler("duyet", duyet_command))
-    app_bot.add_handler(CommandHandler("setstk", setstk_command))
-    app_bot.add_handler(CommandHandler("congtien", congtien_command))
-    app_bot.add_handler(CommandHandler("epxx", epxx_command))
-    app_bot.add_handler(CallbackQueryHandler(handle_callback))
-    app_bot.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
-    app_bot.run_polling(drop_pending_updates=True)
+    tick_tx_scheduler(data)
+    save_data(data)
 
 
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) > 1 and sys.argv[1] == "tick":
+        d = load_data()
+        tick_tx_scheduler(d)
+        save_data(d)
+    else:
+        run_once_poll()
