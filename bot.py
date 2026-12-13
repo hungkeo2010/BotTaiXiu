@@ -3,6 +3,8 @@ import os
 import random
 import re
 import sys
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import time
 import urllib.parse
 from datetime import datetime
@@ -512,8 +514,6 @@ def handle_tao_code(data: dict, chat_id, user_obj: dict, args: list[str]) -> Non
         f"• Giá trị: <b>{_fmt_vnd(int(raw_amt))}</b>\n"
         f"• Số lượt: <b>{max_uses}</b>",
     )
-
-
 def handle_ket_sat(data: dict, chat_id, uid: str, user: dict, mode: str, args: list[str]) -> None:
     ensure_user_fields(user)
     user.setdefault("safe_balance", 0)
@@ -2553,23 +2553,16 @@ def run_forever() -> None:
             break
         except Exception:
             time.sleep(1.0)
-import os
-import sys
-import threading
-from http.server import BaseHTTPRequestHandler, HTTPServer
 
-class
-_HealthHandler(BaseHTTPRequestHandl
-er):
 
+
+
+class _HealthHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
-                                                                                                                                                   self.send_header("Content-type",
-
-"text/plain; charset=utf-8")
-    self.end_headers()
-    self.wfile.write(b"OK")
-
+        self.send_header("Content-type", "text/plain; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(b"OK")
 
     def log_message(self, format, *args):
         return
@@ -2591,5 +2584,3 @@ if __name__ == "__main__":
         run_once_poll()
     else:
         run_forever()
-
-
