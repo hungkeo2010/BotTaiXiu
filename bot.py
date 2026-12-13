@@ -1244,7 +1244,7 @@ def settle_daily_leaderboards_if_midnight(data: dict) -> None:
             send_message(GROUP_CHAT_ID, "\n".join(msg_parts))
 
 
-  def _send_tx_countdown_mark(data: dict, chat_id, sec_left: int) -> None:
+def _send_tx_countdown_mark(data: dict, chat_id, sec_left: int) -> None:
     tx = ensure_tx(data)
     bets = tx.get("bets", [])
 
