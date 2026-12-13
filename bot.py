@@ -1438,31 +1438,66 @@ def handle_message(msg: dict, data: dict) -> None:
     handle_tx_bet(data, chat_id, uid, user, text)
 
 
-def run_once_poll() -> None:
-    data = load_data()
-    tick_tx_scheduler(data)
-    save_data(data)
-
+def _poll_once(data: dict, poll_timeout: int = 25, http_timeout: int = 35) -> bool:
+    changed = False
     offset = int(data.get("last_update_id", 0)) + 1
     try:
-        r = requests.get(f"{BASE_URL}/getUpdates", params={"offset": offset, "timeout": 10}, timeout=20)
+        r = requests.get(
+            f"{BASE_URL}/getUpdates",
+            params={"offset": offset, "timeout": poll_timeout},
+            timeout=http_timeout,
+        )
         if not r.ok:
-            return
+            return False
         updates = r.json().get("result", [])
     except Exception:
-        return
+        return False
 
     for upd in updates:
         upd_id = int(upd.get("update_id", 0))
         if upd_id >= offset:
             data["last_update_id"] = upd_id
+            changed = True
         if "message" in upd:
             handle_message(upd["message"], data)
+            changed = True
         elif "callback_query" in upd:
             handle_callback(upd["callback_query"], data)
+            changed = True
 
+    return changed
+
+
+def run_once_poll() -> None:
+    data = load_data()
+    tick_tx_scheduler(data)
+    _poll_once(data, poll_timeout=10, http_timeout=20)
     tick_tx_scheduler(data)
     save_data(data)
+
+
+def run_forever() -> None:
+    data = load_data()
+    last_save_ts = time.time()
+    save_interval_sec = 5.0
+
+    while True:
+        try:
+            tick_tx_scheduler(data)
+            had_updates = _poll_once(data, poll_timeout=20, http_timeout=30)
+
+            now = time.time()
+            if had_updates or (now - last_save_ts) >= save_interval_sec:
+                save_data(data)
+                last_save_ts = now
+
+            if not had_updates:
+                time.sleep(0.2)
+        except KeyboardInterrupt:
+            save_data(data)
+            break
+        except Exception:
+            time.sleep(1.0)
 
 
 if __name__ == "__main__":
@@ -1470,5 +1505,7 @@ if __name__ == "__main__":
         d = load_data()
         tick_tx_scheduler(d)
         save_data(d)
-    else:
+    elif len(sys.argv) > 1 and sys.argv[1] == "once":
         run_once_poll()
+    else:
+        run_forever()
