@@ -1331,7 +1331,7 @@ def tick_tx_scheduler(data: dict) -> None:
                         _send_tx_countdown_mark(data, GROUP_CHAT_ID, mark) 
 if elapsed >= ROUND_DURATION_SEC:            
 
-    settle_tx_and_open_cai(data,   GROUP_CHAT_ID)
+  settle_tx_and_open_cai(data,   GROUP_CHAT_ID)
 
     elif phase == "cai_window":
         end_ts = int(tx.get("cai_end_ts", 0))
