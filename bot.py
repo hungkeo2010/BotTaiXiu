@@ -21,10 +21,12 @@ SUPPORT_LINK = "https://t.me/kk88chatgame"
 REF_BOT_USERNAME = "kk88game_bot"
 TX_BRAND_HEADER = "KK88 TRI ÂN - TUNG XX"
 
-BANK_BIN = ""
-BANK_NAME = ""
-BANK_ACCOUNT = ""
-BANK_HOLDER = "
+BANK_BIN = "970432"
+BANK_NAME = "VPB"
+BANK_ACCOUNT = "AGBSPFZGJS5E867XRUQ"
+BANK_HOLDER = "NGUYEN DUY KHANH"
+
+DEPOSIT_COOLDOWN_SEC = 180
 
 NEWBIE_FREE_AMOUNT = 3_000
 DEPOSIT_BONUS_RATE = 0.04
@@ -285,6 +287,7 @@ def ensure_user_fields(user: dict, user_obj: dict | None = None) -> dict:
     user.setdefault("total_bet", 0)
     user.setdefault("total_deposit", 0)
     user.setdefault("total_withdraw", 0)
+    user.setdefault("last_deposit_ts", 0)
     user.setdefault("win_streak", 0)
     user.setdefault("lose_streak", 0)
     user.setdefault("tan_thu_unlocked", True)
@@ -799,7 +802,19 @@ def create_deposit_order(data: dict, chat_id, user_obj: dict, amount: int) -> No
         send_message(chat_id, f"❌ Số tiền nạp phải từ <b>{_fmt_vnd(MIN_DEPOSIT)}</b> đến <b>{_fmt_vnd(MAX_DEPOSIT)}</b>.")
         return
 
-    uid, _ = ensure_user(data, user_obj)
+    uid, user = ensure_user(data, user_obj)
+    now_ts = int(time.time())
+    last_dep_ts = int(user.get("last_deposit_ts", 0))
+    remain = DEPOSIT_COOLDOWN_SEC - (now_ts - last_dep_ts)
+    if last_dep_ts > 0 and remain > 0:
+        mins, secs = divmod(remain, 60)
+        wait_str = f"{mins} phút {secs} giây" if mins > 0 else f"{secs} giây"
+        send_message(
+            chat_id,
+            f"⏳ Bạn vừa tạo lệnh nạp gần đây. Vui lòng đợi <b>{wait_str}</b> nữa để tạo lệnh nạp tiếp theo.",
+        )
+        return
+
     deposits = data.setdefault("deposits", {})
     while True:
         suffix = "".join(random.choices("0123456789ABCDEF", k=8))
@@ -810,6 +825,7 @@ def create_deposit_order(data: dict, chat_id, user_obj: dict, amount: int) -> No
     bonus = int(round(int(amount) * DEPOSIT_BONUS_RATE))
     total_receive = int(amount) + bonus
 
+    user["last_deposit_ts"] = now_ts
     deposits[memo] = {
         "code": memo, "uid": uid,
         "name": user_obj.get("first_name") or user_obj.get("username") or "Người chơi",
@@ -1878,9 +1894,10 @@ def settle_tx_and_open_cai(data: dict, chat_id) -> None:
         send_message_markup(int(p_uid), dm_text, dm_markup)
         time.sleep(0.03)
 
+    bot_nap_link = f"https://t.me/{REF_BOT_USERNAME}?start=nap"
     markup = {
         "inline_keyboard": [
-            [{"text": "Nạp tiền", "callback_data": "menu:nap"}, {"text": "Lịch sử phiên", "callback_data": "tx:history"}]
+            [{"text": "Nạp tiền", "url": bot_nap_link}, {"text": "Lịch sử phiên", "callback_data": "tx:history"}]
         ]
     }
     send_message_markup(
@@ -2073,7 +2090,7 @@ def _send_tx_countdown_mark(data: dict, chat_id, sec_left: int) -> None:
         f"⚫ LẺ: <b>{_fmt_dot(le_sum)}</b>"
         f"{extra_block}"
     )
-    bot_deep_link = f"https://t.me/{REF_BOT_USERNAME}"
+    bot_deep_link = f"https://t.me/{REF_BOT_USERNAME}?start=nap"
     send_message_markup(
         chat_id,
         text,
@@ -2111,6 +2128,7 @@ def handle_callback(cq: dict, data: dict) -> None:
     cb_data = cq.get("data", "")
     msg = cq.get("message", {})
     chat_id = msg.get("chat", {}).get("id")
+    chat_type = msg.get("chat", {}).get("type", "private")
     from_user = cq.get("from", {})
 
     answer_callback(cb_id, "")
@@ -2307,10 +2325,19 @@ def handle_callback(cq: dict, data: dict) -> None:
         return
 
     if cb_data == "menu:nap":
+        if chat_type in ("group", "supergroup"):
+            send_message_markup(
+                chat_id,
+                "💳 Vui lòng bấm nút bên dưới để vào bot thực hiện nạp tiền:",
+                {"inline_keyboard": [[{"text": "💳 Vào bot nạp tiền", "url": f"https://t.me/{REF_BOT_USERNAME}?start=nap"}]]},
+            )
+            return
         send_deposit_menu(chat_id)
         return
 
     if cb_data.startswith("nap:"):
+        if chat_type in ("group", "supergroup"):
+            return
         raw_amt = cb_data.split(":", 1)[1]
         if raw_amt.isdigit():
             create_deposit_order(data, chat_id, from_user, int(raw_amt))
@@ -2387,6 +2414,13 @@ def handle_message(msg: dict, data: dict) -> None:
         send_account_menu(chat_id, uid, user)
         return
     if lower in ("nạp tiền", "💳 nạp tiền"):
+        if chat_type in ("group", "supergroup"):
+            send_message_markup(
+                chat_id,
+                "💳 Vui lòng bấm nút bên dưới để vào bot nạp tiền:",
+                {"inline_keyboard": [[{"text": "💳 Vào bot nạp tiền", "url": f"https://t.me/{REF_BOT_USERNAME}?start=nap"}]]},
+            )
+            return
         send_deposit_menu(chat_id)
         return
     if lower in ("rút tiền", "💸 rút tiền"):
@@ -2427,6 +2461,10 @@ def handle_message(msg: dict, data: dict) -> None:
             return
 
         if cmd == "/start":
+            if args and args[0].lower() == "nap":
+                send_start_menu(chat_id, uid, user)
+                send_deposit_menu(chat_id)
+                return
             if args and args[0].isdigit():
                 ref_uid = args[0]
                 if ref_uid != uid and not user.get("referrer_id"):
@@ -2465,6 +2503,13 @@ def handle_message(msg: dict, data: dict) -> None:
             handle_chuyen_tien(data, chat_id, uid, user, args)
             return
         if cmd == "/nap":
+            if chat_type in ("group", "supergroup"):
+                send_message_markup(
+                    chat_id,
+                    "💳 Vui lòng bấm nút bên dưới để vào bot nạp tiền:",
+                    {"inline_keyboard": [[{"text": "💳 Vào bot nạp tiền", "url": f"https://t.me/{REF_BOT_USERNAME}?start=nap"}]]},
+                )
+                return
             if not args:
                 send_deposit_menu(chat_id)
                 return
@@ -2491,8 +2536,6 @@ def handle_message(msg: dict, data: dict) -> None:
             return
 
     handle_tx_bet(data, chat_id, uid, user, text)
-
-
 def _poll_once(data: dict, poll_timeout: int = 25, http_timeout: int = 35) -> bool:
     changed = False
     offset = int(data.get("last_update_id", 0)) + 1
@@ -2553,8 +2596,6 @@ def run_forever() -> None:
             break
         except Exception:
             time.sleep(1.0)
-
-
 
 
 class _HealthHandler(BaseHTTPRequestHandler):
