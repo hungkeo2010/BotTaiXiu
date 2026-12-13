@@ -2553,29 +2553,23 @@ def run_forever() -> None:
             break
         except Exception:
             time.sleep(1.0)
-
-
-if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1] == "tick":
-        d = load_data()
-        tick_tx_scheduler(d)
-        save_data(d)
-    elif len(sys.argv) > 1 and sys.argv[1] == "once":
-        run_once_poll()
-    else:
-        run_forever()
 import os
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
+class
+_HealthHandler(BaseHTTPRequestHandl
+er):
 
-class _HealthHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
-        self.send_header("Content-type", "text/plain; charset=utf-8")
-        self.end_headers()
-        self.wfile.write(b"OK")
+                                                                                                                                                   self.send_header("Content-type",
+
+"text/plain; charset=utf-8")
+    self.end_headers()
+    self.wfile.write(b"OK")
+
 
     def log_message(self, format, *args):
         return
@@ -2597,4 +2591,5 @@ if __name__ == "__main__":
         run_once_poll()
     else:
         run_forever()
+
 
