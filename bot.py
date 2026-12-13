@@ -252,8 +252,6 @@ def is_admin(user_obj: dict | None) -> bool:
     if not user_obj or not ADMIN_ID:
         return False
     return str(user_obj.get("id", "")).strip() == str(ADMIN_ID).strip()
-
-
 def ensure_user_fields(user: dict, user_obj: dict | None = None) -> dict:
     today_str = datetime.now(VN_TZ).strftime("%d/%m/%Y")
     if user_obj:
@@ -928,7 +926,36 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
             save_data(data)
             send_message(chat_id, f"✅ Đã duyệt nạp <code>{code}</code>.")
         else:
-   wd["status"] = "rejected"
+   dep["status"] = "rejected"
+            save_data(data)
+            send_message(chat_id, f"🚫 Đã từ chối nạp <code>{code}</code>.")
+        return True
+
+    if cmd in ("/duyetrut", "/tuchoirut"):
+        wd = data.setdefault("withdraws", {}).get(code)
+        if not wd or wd.get("status") != "pending":
+            send_message(chat_id, "❌ Không tìm thấy đơn rút chờ duyệt.")
+            return True
+        target_user = users.get(str(wd.get("uid")))
+        amt = int(wd.get("amount", 0))
+        if cmd == "/duyetrut":
+            wd["status"] = "approved"
+            if isinstance(target_user, dict):
+                ensure_user_fields(target_user)
+                target_user["total_withdraw"] = int(target_user.get("total_withdraw", 0)) + amt
+                send_message(wd["uid"], f"✅ Đơn rút <code>{code}</code> đã duyệt!")
+            save_data(data)
+            send_message(chat_id, f"✅ Đã duyệt rút <code>{code}</code>.")
+        else:
+            wd["status"] = "rejected"
+            if isinstance(target_user, dict):
+                ensure_user_fields(target_user)
+                target_user["balance"] = int(target_user.get("balance", 0)) + amt
+                send_message(wd["uid"], f"🚫 Đơn rút <code>{code}</code> bị từ chối, hoàn <b>{_fmt_dot(amt)}</b>.")
+            save_data(data)
+ send_message(chat_id, f"✅ Đã duyệt rút <code>{code}</code>.")
+        else:
+            wd["status"] = "rejected"
             if isinstance(target_user, dict):
                 ensure_user_fields(target_user)
                 target_user["balance"] = int(target_user.get("balance", 0)) + amt
@@ -1667,8 +1694,6 @@ def tick_tx_scheduler(data: dict) -> None:
         end_ts = int(tx.get("cai_end_ts", 0))
         if end_ts > 0 and now_ts >= end_ts:
             start_new_tx_round(data, GROUP_CHAT_ID)
-
-
 def handle_callback(cq: dict, data: dict) -> None:
     cb_id = cq.get("id")
     cb_data = cq.get("data", "")
@@ -1831,8 +1856,7 @@ def handle_message(msg: dict, data: dict) -> None:
             handle_mua_code(data, chat_id, uid, user, args)
             return
         if cmd in ("/giftcode", "/nhapcode", "/code"):
-            handle_nhapcode", "/code"):
-handle_nhap_code(data, chat_id, uid, user, args)
+            handle_nhap_code(data, chat_id, uid, user, args)
             return
         if cmd == "/nap":
             if not args:
@@ -1850,7 +1874,10 @@ handle_nhap_code(data, chat_id, uid, user, args)
         if cmd == "/caidatbank":
             handle_caidatbank(data, chat_id, uid, user, args)
             return
-if cmd == "/nhanthuong":
+        if cmd == "/lamcai":
+            handle_lamcai(data, chat_id, uid, user, args)
+            return
+        if cmd == "/nhanthuong":
             handle_nhanthuong(data, chat_id, uid, user)
             return
         if cmd in ("/mophien", "/starttx") and is_admin(user_obj):
@@ -1865,7 +1892,7 @@ def _poll_once(data: dict, poll_timeout: int = 25, http_timeout: int = 35) -> bo
     offset = int(data.get("last_update_id", 0)) + 1
     try:
         r = requests.get(
-f"{BASE_URL}/getUpdates",
+            f"{BASE_URL}/getUpdates",
             params={"offset": offset, "timeout": poll_timeout},
             timeout=http_timeout,
         )
@@ -1886,7 +1913,8 @@ f"{BASE_URL}/getUpdates",
         elif "callback_query" in upd:
             handle_callback(upd["callback_query"], data)
             changed = True
-return changed
+
+    return changed
 
 
 def run_once_poll() -> None:
@@ -1911,7 +1939,8 @@ def run_forever() -> None:
             if had_updates or (now - last_save_ts) >= save_interval_sec:
                 save_data(data)
                 last_save_ts = now
-if not had_updates:
+
+            if not had_updates:
                 time.sleep(0.2)
         except KeyboardInterrupt:
             save_data(data)
