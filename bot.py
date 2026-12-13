@@ -127,8 +127,6 @@ TX_SAN_HU_TEXT = (
     "• D2: D2 46 20000\n"
     "• D3: D3 13 20000 / D3 13 max / D3 13 all"
 )
-
-
 def _fmt_dot(val: int) -> str:
     return f"{int(val):,}".replace(",", ".")
 
@@ -762,8 +760,6 @@ def handle_rut(data: dict, chat_id, uid: str, user: dict, args: list[str]) -> No
         f"• Tiền trừ: <b>{_fmt_dot(deduct)}</b> | Phí (1%): <b>{_fmt_dot(fee)}</b>\n"
         f"• Thực nhận: <b>{_fmt_dot(receive)}</b> — <b>Chờ duyệt</b>",
     )
-
-
 def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: list[str]) -> bool:
     admin_cmds = (
         "/duyet", "/tuchoi", "/duyetrut", "/tuchoirut",
@@ -926,7 +922,7 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
             save_data(data)
             send_message(chat_id, f"✅ Đã duyệt nạp <code>{code}</code>.")
         else:
-   dep["status"] = "rejected"
+            dep["status"] = "rejected"
             save_data(data)
             send_message(chat_id, f"🚫 Đã từ chối nạp <code>{code}</code>.")
         return True
@@ -946,14 +942,6 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
                 send_message(wd["uid"], f"✅ Đơn rút <code>{code}</code> đã duyệt!")
             save_data(data)
             send_message(chat_id, f"✅ Đã duyệt rút <code>{code}</code>.")
-        else:
-            wd["status"] = "rejected"
-            if isinstance(target_user, dict):
-                ensure_user_fields(target_user)
-                target_user["balance"] = int(target_user.get("balance", 0)) + amt
-                send_message(wd["uid"], f"🚫 Đơn rút <code>{code}</code> bị từ chối, hoàn <b>{_fmt_dot(amt)}</b>.")
-            save_data(data)
- send_message(chat_id, f"✅ Đã duyệt rút <code>{code}</code>.")
         else:
             wd["status"] = "rejected"
             if isinstance(target_user, dict):
