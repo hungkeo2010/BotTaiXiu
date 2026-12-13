@@ -942,7 +942,7 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
                 send_message(wd["uid"], f"✅ Đơn rút <code>{code}</code> đã duyệt!")
             save_data(data)
             send_message(chat_id, f"✅ Đã duyệt rút <code>{code}</code>.")
-                             else:
+        else:
             wd["status"] = "rejected"
             if isinstance(target_user, dict):
                 ensure_user_fields(target_user)
@@ -951,8 +951,7 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
             save_data(data)
             send_message(chat_id, f"🚫 Đã từ chối rút <code>{code}</code>.")
         return True
-
-
+          
 def _mask_uid(uid_str: str) -> str:
     s = str(uid_str).strip()
     return ("*" * len(s) + s) if len(s) <= 5 else ("*****" + s[5:])
