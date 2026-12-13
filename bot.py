@@ -19,10 +19,12 @@ SUPPORT_LINK = "https://t.me/kk88chatgame"
 REF_BOT_USERNAME = "kk88game_bot"
 TX_BRAND_HEADER = "KK88 TRI ÂN - TUNG XX"
 
-BANK_BIN = "970436"
-BANK_NAME = "VIETCOMBANK"
-BANK_ACCOUNT = "9327436960"
+BANK_BIN = "970423"
+BANK_NAME = "TPBANK"
+BANK_ACCOUNT = "10006353242"
 BANK_HOLDER = "LUC TUAN HUNG"
+
+NEWBIE_FREE_AMOUNT = 3_000
 
 DATA_FILE = "data.json"
 VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
@@ -278,6 +280,7 @@ def ensure_user_fields(user: dict, user_obj: dict | None = None) -> dict:
     user.setdefault("win_streak", 0)
     user.setdefault("lose_streak", 0)
     user.setdefault("tan_thu_unlocked", True)
+    user.setdefault("claimed_tanthu", False)
     user.setdefault("stat_date", today_str)
     if user.get("stat_date") != today_str:
         user["bet_today"] = 0
@@ -365,6 +368,26 @@ def record_group_interaction(data: dict, chat_type: str, uid: str, user: dict, t
         return
     user["last_chat_text"] = clean
     user["chat_msg_today"] = int(user.get("chat_msg_today", 0)) + 1
+
+
+def handle_nhan_tanthu(data: dict, chat_id, uid: str, user: dict) -> None:
+    ensure_user_fields(user)
+    if not user.get("tan_thu_unlocked", True):
+        send_message(chat_id, "❌ Tài khoản của bạn hiện đang bị khóa quà tân thủ.")
+        return
+    if user.get("claimed_tanthu"):
+        send_message(chat_id, f"❌ Bạn đã nhận quà tân thủ <b>{_fmt_dot(NEWBIE_FREE_AMOUNT)}</b> rồi.")
+        return
+
+    user["claimed_tanthu"] = True
+    user["balance"] = int(user.get("balance", 0)) + NEWBIE_FREE_AMOUNT
+    save_data(data)
+    send_message(
+        chat_id,
+        f"🎁 <b>Chúc mừng người mới!</b>\n"
+        f"• Nhận miễn phí: +<b>{_fmt_dot(NEWBIE_FREE_AMOUNT)}</b>\n"
+        f"• Số dư hiện tại: <b>{_fmt_dot(user['balance'])}</b>",
+    )
 
 
 def handle_mua_code(data: dict, chat_id, uid: str, user: dict, args: list[str]) -> None:
@@ -538,9 +561,10 @@ def send_help(chat_id) -> None:
         "• <code>TC/CT/TL/LT/XC/CX/XL/LX [tiền]</code> — Xiên x3\n"
         "• <code>D1 [mặt] [tiền]</code> | <code>D2 [2 mặt] [tiền]</code> | <code>D3 [tổng] [tiền]</code>\n"
         "• <code>/lamcai [tiền]</code> | <code>/nhanthuong</code>\n\n"
-        "<b>🎟 GIFTCODE</b>\n"
+        "<b>🎟 GIFTCODE &amp; TÂN THỦ</b>\n"
         "• <code>mua code [tiền]</code> / <code>/muacode [tiền]</code>\n"
-        "• <code>nhap code [mã]</code> / <code>/giftcode [mã]</code>\n\n"
+        "• <code>nhap code [mã]</code> / <code>/giftcode [mã]</code>\n"
+        f"• <code>/tanthu</code> hoặc <code>tan thu</code> — Nhận quà tân thủ {_fmt_dot(NEWBIE_FREE_AMOUNT)}\n\n"
         "<b>🎮 MINI-GAME &amp; PHÒNG SOLO</b>\n"
         "• <code>XXC/XXL/XXT [tiền]</code> — Xúc xắc nhanh\n"
         "• <code>BAU CUA [mặt] [tiền]</code> hoặc <code>[MẶT] [tiền]</code> — Bầu cua\n"
@@ -760,18 +784,130 @@ def handle_rut(data: dict, chat_id, uid: str, user: dict, args: list[str]) -> No
         f"• Tiền trừ: <b>{_fmt_dot(deduct)}</b> | Phí (1%): <b>{_fmt_dot(fee)}</b>\n"
         f"• Thực nhận: <b>{_fmt_dot(receive)}</b> — <b>Chờ duyệt</b>",
     )
+def handle_broadcast_admin(data: dict, chat_id, user_obj: dict, args: list[str]) -> None:
+    if not is_admin(user_obj):
+        return
+    if not args:
+        send_message(
+            chat_id,
+            "❌ Cú pháp: <code>/tb [nội dung thông báo]</code>\n"
+            "Ví dụ: <code>/tb Chào mừng đến với Room KK88 Tri Ân!</code>",
+        )
+        return
+
+    raw_msg = " ".join(args).strip()
+    users = data.get("users", {})
+    if not isinstance(users, dict) or not users:
+        send_message(chat_id, "❌ Hiện chưa có người chơi nào trong dữ liệu.")
+        return
+
+    sent_count = 0
+    failed_count = 0
+    seen_ids = set()
+
+    for uid_str in users.keys():
+        uid_clean = str(uid_str).strip()
+        if not uid_clean.isdigit() or uid_clean in seen_ids:
+            continue
+        seen_ids.add(uid_clean)
+
+        res = send_message(int(uid_clean), f"📢 <b>THÔNG BÁO TỪ ADMIN</b>\n\n{raw_msg}")
+        if res is not None:
+            sent_count += 1
+        else:
+            failed_count += 1
+        time.sleep(0.05)
+
+    send_message(
+        chat_id,
+        f"✅ <b>Đã gửi thông báo xong!</b>\n"
+        f"• Thành công: <b>{sent_count}</b> người chơi\n"
+        f"• Thất bại: <b>{failed_count}</b>",
+    )
+
+
 def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: list[str]) -> bool:
     admin_cmds = (
         "/duyet", "/tuchoi", "/duyetrut", "/tuchoirut",
-        "/taocode", "/themvong", "/mokhoatanthu", "/themtanthu", "/chinhxx", "/checkid",
+        "/taocode", "/listcode", "/xoacode",
+        "/themvong", "/resetvong",
+        "/mokhoatanthu", "/themtanthu",
+        "/chinhxx", "/checkid",
+        "/cong", "/tru", "/setbalance",
+        "/tb", "/thongbao",
     )
     if cmd not in admin_cmds:
         return False
     if not is_admin(user_obj):
         return True
 
+    if cmd in ("/tb", "/thongbao"):
+        handle_broadcast_admin(data, chat_id, user_obj, args)
+        return True
+
+    users = data.setdefault("users", {})
+    giftcodes = data.setdefault("giftcodes", {})
+
     if cmd == "/taocode":
         handle_tao_code(data, chat_id, user_obj, args)
+        return True
+
+    if cmd == "/listcode":
+        if not giftcodes:
+            send_message(chat_id, "🎟 Hiện chưa có giftcode nào.")
+            return True
+        lines = []
+        for c_code, info in list(giftcodes.items())[-20:]:
+            used_cnt = len(info.get("used_by", []))
+            max_u = int(info.get("max_uses", 1))
+            amt = int(info.get("amount", 0))
+            lines.append(f"• <code>{c_code}</code>: <b>{_fmt_vnd(amt)}</b> ({used_cnt}/{max_u})")
+        send_message(chat_id, "🎟 <b>DANH SÁCH GIFTCODE (20 MÃ GẦN NHẤT)</b>\n" + "\n".join(lines))
+        return True
+
+    if cmd == "/xoacode":
+        if not args:
+            send_message(chat_id, "❌ Cú pháp: <code>/xoacode [mã_code]</code>")
+            return True
+        c_code = args[0].strip().upper()
+        if c_code in giftcodes:
+            del giftcodes[c_code]
+            save_data(data)
+            send_message(chat_id, f"✅ Đã xóa giftcode <code>{c_code}</code>.")
+        else:
+            send_message(chat_id, f"❌ Không tìm thấy giftcode <code>{c_code}</code>.")
+        return True
+
+    if cmd in ("/cong", "/tru", "/setbalance"):
+        if len(args) < 2:
+            send_message(chat_id, f"❌ Cú pháp: <code>{cmd} [user_id] [số_tiền]</code>")
+            return True
+        target_id = args[0].strip()
+        raw_amt = args[1].replace(".", "").replace(",", "").strip()
+        if not raw_amt.isdigit():
+            send_message(chat_id, "❌ Số tiền không hợp lệ.")
+            return True
+        amt = int(raw_amt)
+        target_user = users.get(target_id)
+        if not isinstance(target_user, dict):
+            send_message(chat_id, f"❌ Không tìm thấy người dùng có ID <code>{target_id}</code>.")
+            return True
+        ensure_user_fields(target_user)
+        cur_bal = int(target_user.get("balance", 0))
+        if cmd == "/cong":
+            target_user["balance"] = cur_bal + amt
+            save_data(data)
+            send_message(chat_id, f"✅ Đã cộng <b>{_fmt_dot(amt)}</b> cho ID <code>{target_id}</code> | Số dư mới: <b>{_fmt_dot(target_user['balance'])}</b>")
+            send_message(target_id, f"💰 Bạn được cộng <b>{_fmt_dot(amt)}</b> vào tài khoản.")
+        elif cmd == "/tru":
+            target_user["balance"] = max(0, cur_bal - amt)
+            save_data(data)
+            send_message(chat_id, f"✅ Đã trừ <b>{_fmt_dot(amt)}</b> của ID <code>{target_id}</code> | Số dư mới: <b>{_fmt_dot(target_user['balance'])}</b>")
+            send_message(target_id, f"📉 Tài khoản của bạn bị trừ <b>{_fmt_dot(amt)}</b>.")
+        else:
+            target_user["balance"] = amt
+            save_data(data)
+            send_message(chat_id, f"✅ Đã đặt số dư ID <code>{target_id}</code> thành <b>{_fmt_dot(amt)}</b>.")
         return True
 
     if cmd == "/chinhxx":
@@ -823,7 +959,7 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
             send_message(chat_id, "❌ Cú pháp: <code>/checkid [user_id]</code>")
             return True
         target_id = args[0].strip()
-        target_user = data.setdefault("users", {}).get(target_id)
+        target_user = users.get(target_id)
         if not isinstance(target_user, dict):
             send_message(chat_id, f"❌ Không tìm thấy người dùng có ID <code>{target_id}</code>.")
             return True
@@ -851,7 +987,7 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
         if not raw_amt.isdigit():
             send_message(chat_id, "❌ Số vòng cược không hợp lệ.")
             return True
-        target_user = data.setdefault("users", {}).get(target_id)
+        target_user = users.get(target_id)
         if not isinstance(target_user, dict):
             send_message(chat_id, f"❌ Không tìm thấy người dùng có ID <code>{target_id}</code>.")
             return True
@@ -862,19 +998,36 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
         send_message(chat_id, f"✅ Đã cộng thêm <b>{_fmt_dot(add_req)}</b> mốc vòng cược cho ID <code>{target_id}</code>.")
         return True
 
+    if cmd == "/resetvong":
+        if not args:
+            send_message(chat_id, "❌ Cú pháp: <code>/resetvong [user_id]</code>")
+            return True
+        target_id = args[0].strip()
+        target_user = users.get(target_id)
+        if not isinstance(target_user, dict):
+            send_message(chat_id, f"❌ Không tìm thấy người dùng có ID <code>{target_id}</code>.")
+            return True
+        ensure_user_fields(target_user)
+        target_user["withdraw_target"] = 0
+        target_user["withdraw_wagered"] = 0
+        save_data(data)
+        send_message(chat_id, f"✅ Đã reset vòng cược về 0 cho ID <code>{target_id}</code>.")
+        return True
+
     if cmd == "/mokhoatanthu":
         if not args:
             send_message(chat_id, "❌ Cú pháp: <code>/mokhoatanthu [user_id]</code>")
             return True
         target_id = args[0].strip()
-        target_user = data.setdefault("users", {}).get(target_id)
+        target_user = users.get(target_id)
         if not isinstance(target_user, dict):
             send_message(chat_id, f"❌ Không tìm thấy người dùng có ID <code>{target_id}</code>.")
             return True
         ensure_user_fields(target_user)
         target_user["tan_thu_unlocked"] = True
+        target_user["claimed_tanthu"] = False
         save_data(data)
-        send_message(chat_id, f"✅ Đã mở khóa tân thủ cho ID <code>{target_id}</code>.")
+        send_message(chat_id, f"✅ Đã mở khóa &amp; reset quà tân thủ cho ID <code>{target_id}</code>.")
         return True
 
     if cmd == "/themtanthu":
@@ -886,7 +1039,7 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
         if not raw_amt.isdigit() or int(raw_amt) <= 0:
             send_message(chat_id, "❌ Số tiền tân thủ không hợp lệ.")
             return True
-        target_user = data.setdefault("users", {}).get(target_id)
+        target_user = users.get(target_id)
         if not isinstance(target_user, dict):
             send_message(chat_id, f"❌ Không tìm thấy người dùng có ID <code>{target_id}</code>.")
             return True
@@ -904,7 +1057,6 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
         return True
 
     code = args[0].strip().upper()
-    users = data.setdefault("users", {})
     if cmd in ("/duyet", "/tuchoi"):
         dep = data.setdefault("deposits", {}).get(code)
         if not dep or dep.get("status") != "pending":
@@ -951,7 +1103,8 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
             save_data(data)
             send_message(chat_id, f"🚫 Đã từ chối rút <code>{code}</code>.")
         return True
-          
+
+    return False
 def _mask_uid(uid_str: str) -> str:
     s = str(uid_str).strip()
     return ("*" * len(s) + s) if len(s) <= 5 else ("*****" + s[5:])
@@ -1091,8 +1244,6 @@ def send_event_interaction_menu(data: dict, chat_id, uid: str, user: dict, user_
         "⚡ Chỉ tính trò chuyện tự nhiên, trao đổi và hỗ trợ thành viên trong nhóm.\n"
         "⚡ Tin quảng cáo, chém gió vô nghĩa, copy-paste hàng loạt hoặc bị quản trị viên xóa sẽ không được tính.",
     )
-
-
 def ensure_tx(data: dict) -> dict:
     tx = data.setdefault("tx", {})
     tx.setdefault("session", 228081)
@@ -1800,6 +1951,9 @@ def handle_message(msg: dict, data: dict) -> None:
     if lower == "lệnh":
         send_help(chat_id)
         return
+    if lower in ("tan thu", "tân thủ"):
+        handle_nhan_tanthu(data, chat_id, uid, user)
+        return
 
     if lower.startswith("mua code") or lower.startswith("muacode"):
         raw_rest = re.sub(r"^(?:mua\s*code|muacode)\b", "", text, flags=re.IGNORECASE).strip()
@@ -1835,6 +1989,9 @@ def handle_message(msg: dict, data: dict) -> None:
 
         if cmd in ("/help", "/menu"):
             send_help(chat_id)
+            return
+        if cmd == "/tanthu":
+            handle_nhan_tanthu(data, chat_id, uid, user)
             return
         if cmd == "/ref":
             send_referral_menu(chat_id, uid, user)
