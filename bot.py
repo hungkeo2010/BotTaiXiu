@@ -154,6 +154,7 @@ def load_data() -> dict:
     if not os.path.exists(DATA_FILE):
         return {
             "users": {}, "deposits": {}, "withdraws": {}, "giftcodes": {},
+            "deposit_maintenance": False,
             "tx": {
                 "session": 228081, "bets": [], "history": [], "pot": 500_000,
                 "phase": "idle", "round_start_ts": 0, "cai_end_ts": 0,
@@ -166,15 +167,32 @@ def load_data() -> dict:
             d = json.load(f)
             if isinstance(d, dict):
                 d.setdefault("giftcodes", {})
+                d.setdefault("deposit_maintenance", False)
                 return d
         except Exception:
             pass
-    return {"users": {}, "deposits": {}, "withdraws": {}, "giftcodes": {}, "tx": {}}
+    return {
+        "users": {}, "deposits": {}, "withdraws": {}, "giftcodes": {},
+        "deposit_maintenance": False, "tx": {},
+    }
 
 
 def save_data(data: dict) -> None:
     with open(DATA_FILE, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
+
+
+def is_deposit_maintenance(data: dict) -> bool:
+    return bool(data.get("deposit_maintenance", False))
+
+
+def notify_deposit_maintenance(chat_id) -> None:
+    send_message_markup(
+        chat_id,
+        "🛠 <b>Hệ thống nạp tiền đang tạm bảo trì.</b>\n"
+        "Vui lòng quay lại sau hoặc liên hệ hỗ trợ bên dưới.",
+        {"inline_keyboard": [[{"text": "🎧 Hỗ trợ", "url": SUPPORT_LINK}]]},
+    )
 
 
 def send_message(chat_id, text: str) -> dict | None:
@@ -798,6 +816,10 @@ def notify_admin_withdraw(data: dict, wd: dict) -> None:
 
 
 def create_deposit_order(data: dict, chat_id, user_obj: dict, amount: int) -> None:
+    if is_deposit_maintenance(data) and not is_admin(user_obj):
+        notify_deposit_maintenance(chat_id)
+        return
+
     if amount < MIN_DEPOSIT or amount > MAX_DEPOSIT:
         send_message(chat_id, f"❌ Số tiền nạp phải từ <b>{_fmt_vnd(MIN_DEPOSIT)}</b> đến <b>{_fmt_vnd(MAX_DEPOSIT)}</b>.")
         return
@@ -863,7 +885,11 @@ def create_deposit_order(data: dict, chat_id, user_obj: dict, amount: int) -> No
     send_message_markup(chat_id, f"🔗 Link mã QR: {qr_url}\n\n{caption}", markup)
 
 
-def send_deposit_menu(chat_id) -> None:
+def send_deposit_menu(chat_id, data: dict | None = None, user_obj: dict | None = None) -> None:
+    if data is not None and is_deposit_maintenance(data) and not is_admin(user_obj):
+        notify_deposit_maintenance(chat_id)
+        return
+
     text = (
         "💳 <b>Chọn mệnh giá nạp tiền</b>\n\n"
         f"Nạp tối thiểu: <b>{_fmt_vnd(MIN_DEPOSIT)}</b>\n"
@@ -1063,10 +1089,34 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
         "/chinhxx", "/checkid",
         "/cong", "/tru", "/setbalance",
         "/tb", "/thongbao",
+        "/baotrinap",
     )
     if cmd not in admin_cmds:
         return False
     if not is_admin(user_obj):
+        return True
+
+    if cmd == "/baotrinap":
+        if not args:
+            cur_status = "ĐANG BẬT" if is_deposit_maintenance(data) else "ĐANG TẮT"
+            send_message(
+                chat_id,
+                f"🛠 Trạng thái bảo trì nạp tiền: <b>{cur_status}</b>\n"
+                "• Bật bảo trì nạp: <code>/baotrinap on</code>\n"
+                "• Tắt bảo trì nạp: <code>/baotrinap off</code>",
+            )
+            return True
+        opt = args[0].strip().lower()
+        if opt in ("on", "bat", "bật", "1", "true"):
+            data["deposit_maintenance"] = True
+            save_data(data)
+            send_message(chat_id, "🛠 Đã <b>BẬT</b> chế độ bảo trì nạp tiền.")
+        elif opt in ("off", "tat", "tắt", "0", "false"):
+            data["deposit_maintenance"] = False
+            save_data(data)
+            send_message(chat_id, "✅ Đã <b>TẮT</b> chế độ bảo trì nạp tiền.")
+        else:
+            send_message(chat_id, "❌ Dùng: <code>/baotrinap on</code> hoặc <code>/baotrinap off</code>")
         return True
 
     if cmd in ("/tb", "/thongbao"):
@@ -2325,6 +2375,9 @@ def handle_callback(cq: dict, data: dict) -> None:
         return
 
     if cb_data == "menu:nap":
+        if is_deposit_maintenance(data) and not is_admin(from_user):
+            notify_deposit_maintenance(chat_id)
+            return
         if chat_type in ("group", "supergroup"):
             send_message_markup(
                 chat_id,
@@ -2332,10 +2385,13 @@ def handle_callback(cq: dict, data: dict) -> None:
                 {"inline_keyboard": [[{"text": "💳 Vào bot nạp tiền", "url": f"https://t.me/{REF_BOT_USERNAME}?start=nap"}]]},
             )
             return
-        send_deposit_menu(chat_id)
+        send_deposit_menu(chat_id, data, from_user)
         return
 
     if cb_data.startswith("nap:"):
+        if is_deposit_maintenance(data) and not is_admin(from_user):
+            notify_deposit_maintenance(chat_id)
+            return
         if chat_type in ("group", "supergroup"):
             return
         raw_amt = cb_data.split(":", 1)[1]
@@ -2414,6 +2470,9 @@ def handle_message(msg: dict, data: dict) -> None:
         send_account_menu(chat_id, uid, user)
         return
     if lower in ("nạp tiền", "💳 nạp tiền"):
+        if is_deposit_maintenance(data) and not is_admin(user_obj):
+            notify_deposit_maintenance(chat_id)
+            return
         if chat_type in ("group", "supergroup"):
             send_message_markup(
                 chat_id,
@@ -2421,7 +2480,7 @@ def handle_message(msg: dict, data: dict) -> None:
                 {"inline_keyboard": [[{"text": "💳 Vào bot nạp tiền", "url": f"https://t.me/{REF_BOT_USERNAME}?start=nap"}]]},
             )
             return
-        send_deposit_menu(chat_id)
+        send_deposit_menu(chat_id, data, user_obj)
         return
     if lower in ("rút tiền", "💸 rút tiền"):
         send_withdraw_menu(chat_id, uid, user)
@@ -2463,7 +2522,7 @@ def handle_message(msg: dict, data: dict) -> None:
         if cmd == "/start":
             if args and args[0].lower() == "nap":
                 send_start_menu(chat_id, uid, user)
-                send_deposit_menu(chat_id)
+                send_deposit_menu(chat_id, data, user_obj)
                 return
             if args and args[0].isdigit():
                 ref_uid = args[0]
@@ -2503,6 +2562,9 @@ def handle_message(msg: dict, data: dict) -> None:
             handle_chuyen_tien(data, chat_id, uid, user, args)
             return
         if cmd == "/nap":
+            if is_deposit_maintenance(data) and not is_admin(user_obj):
+                notify_deposit_maintenance(chat_id)
+                return
             if chat_type in ("group", "supergroup"):
                 send_message_markup(
                     chat_id,
@@ -2511,7 +2573,7 @@ def handle_message(msg: dict, data: dict) -> None:
                 )
                 return
             if not args:
-                send_deposit_menu(chat_id)
+                send_deposit_menu(chat_id, data, user_obj)
                 return
             raw_amt = args[0].replace(".", "").replace(",", "").strip()
             if raw_amt.isdigit():
