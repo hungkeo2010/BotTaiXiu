@@ -11,8 +11,8 @@ BOT_TOKEN = "9211590100:AAE2WQPgs9F9ffejI4FuGgSAPO9WWd_6BKc"
 API_BASE = f"https://api.telegram.org/bot{BOT_TOKEN}" if BOT_TOKEN else ""
 DATA_FILE = os.environ.get("DATA_FILE", "data.json")
 
-GROUP_CHAT_ID = -1005923767512
-ADMIN_IDS = 9271907778
+GROUP_CHAT_ID = "-1005923767512"
+ADMIN_IDS = {"9271907778"}
 REF_BOT_USERNAME = os.environ.get("REF_BOT_USERNAME", "").strip().lstrip("@")
 
 BANK_BIN = os.environ.get("BANK_BIN", "970432").strip()
