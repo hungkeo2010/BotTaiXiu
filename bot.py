@@ -1611,34 +1611,12 @@ def _pick_rigged_dice(rig_mode: dict | None) -> list[int] | None:
 
 def _roll_dice_with_motion(chat_id, session_id: int, rig_mode: dict | None) -> list[int]:
     rigged = _pick_rigged_dice(rig_mode)
-    anim_msg = send_message(chat_id, f"🎲 <b>{TX_BRAND_HEADER}</b>\n🌪 Đang lắc bát phiên <b>#{session_id}</b>... [ 🎲 🎲 🎲 ]")
-    msg_id = anim_msg.get("message_id") if isinstance(anim_msg, dict) else None
-
-    frames = [
-        "🌪 Đang lắc bát phiên <b>#{s}</b>... <code>[ 🎲 🎲 🎲 ]</code>",
-        "⚡ Xúc xắc đang xoay... <code>[ {a} 🎲 🎲 ]</code>",
-        "🔥 Sắp mở bát phiên <b>#{s}</b>... <code>[ {a} {b} 🎲 ]</code>",
-    ]
-    d1_preview = rigged[0] if rigged else random.randint(1, 6)
-    d2_preview = rigged[1] if rigged else random.randint(1, 6)
-    if msg_id:
-        for idx, tpl in enumerate(frames):
-            edit_message_text(
-                chat_id,
-                msg_id,
-                f"🎲 <b>{TX_BRAND_HEADER}</b>\n" + tpl.format(s=session_id, a=d1_preview, b=d2_preview),
-            )
-            if idx < len(frames) - 1:
-                time.sleep(0.5)
-
     if rigged:
         dice = rigged
-        if msg_id:
-            edit_message_text(
-                chat_id,
-                msg_id,
-                f"🎲 <b>{TX_BRAND_HEADER}</b>\n✨ Chốt mặt xúc xắc phiên <b>#{session_id}</b>: <code>[ {' '.join(str(x) for x in dice)} ]</code>",
-            )
+        send_message(
+            chat_id,
+            f"🎲 <b>{TX_BRAND_HEADER}</b>\n✨ Chốt mặt xúc xắc phiên <b>#{session_id}</b>: <code>[ {' '.join(str(x) for x in dice)} ]</code>",
+        )
         return dice
 
     return [send_dice_value(chat_id, "🎲"), send_dice_value(chat_id, "🎲"), send_dice_value(chat_id, "🎲")]
@@ -2445,8 +2423,6 @@ def handle_callback(cq: dict, data: dict) -> None:
             for h in reversed(hist)
         ]
         send_message(chat_id, f"🎲 <b>{TX_BRAND_HEADER}</b>\n📜 <b>Lịch sử 10 phiên gần nhất:</b>\n\n" + "\n".join(lines))
-
-
 def handle_message(msg: dict, data: dict) -> None:
     chat = msg.get("chat", {})
     chat_id = chat.get("id")
@@ -2598,6 +2574,8 @@ def handle_message(msg: dict, data: dict) -> None:
             return
 
     handle_tx_bet(data, chat_id, uid, user, text)
+
+
 def _poll_once(data: dict, poll_timeout: int = 25, http_timeout: int = 35) -> bool:
     changed = False
     offset = int(data.get("last_update_id", 0)) + 1
