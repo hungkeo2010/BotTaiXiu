@@ -275,6 +275,31 @@ def send_dice_value(chat_id, emoji: str = "🎲") -> int:
     return random.randint(1, 6)
 
 
+def set_group_chat_locked(chat_id, locked: bool) -> None:
+    if not BOT_TOKEN or BOT_TOKEN == "DAN_TOKEN_BOT_CUA_BAN_VAO_DAY":
+        return
+    perms = {
+        "can_send_messages": not locked,
+        "can_send_audios": not locked,
+        "can_send_documents": not locked,
+        "can_send_photos": not locked,
+        "can_send_videos": not locked,
+        "can_send_video_notes": not locked,
+        "can_send_voice_notes": not locked,
+        "can_send_polls": not locked,
+        "can_send_other_messages": not locked,
+        "can_add_web_page_previews": not locked,
+    }
+    try:
+        requests.post(
+            f"{BASE_URL}/setChatPermissions",
+            json={"chat_id": chat_id, "permissions": perms},
+            timeout=10,
+        )
+    except Exception:
+        pass
+
+
 def is_admin(user_obj: dict | None) -> bool:
     if not user_obj or not ADMIN_ID:
         return False
@@ -813,8 +838,6 @@ def notify_admin_withdraw(data: dict, wd: dict) -> None:
         ]
     }
     send_message_markup(int(ADMIN_ID), text, markup)
-
-
 def create_deposit_order(data: dict, chat_id, user_obj: dict, amount: int) -> None:
     if is_deposit_maintenance(data) and not is_admin(user_obj):
         notify_deposit_maintenance(chat_id)
@@ -1083,7 +1106,7 @@ def handle_broadcast_admin(data: dict, chat_id, user_obj: dict, args: list[str])
 def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: list[str]) -> bool:
     admin_cmds = (
         "/duyet", "/tuchoi", "/duyetrut", "/tuchoirut",
-        "/taocode", "/listcode", "/xoacode",
+        "/taocode", "/taonhieucode", "/listcode", "/xoacode",
         "/themvong", "/resetvong",
         "/mokhoatanthu", "/themtanthu",
         "/chinhxx", "/checkid",
@@ -1128,6 +1151,53 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
 
     if cmd == "/taocode":
         handle_tao_code(data, chat_id, user_obj, args)
+        return True
+
+    if cmd == "/taonhieucode":
+        if len(args) < 2:
+            send_message(
+                chat_id,
+                "❌ Cú pháp: <code>/taonhieucode [số_lượng] [tiền] [số_lượt=1]</code>\n"
+                "Ví dụ: <code>/taonhieucode 10 20000 1</code>",
+            )
+            return True
+        if not args[0].strip().isdigit() or not (1 <= int(args[0].strip()) <= 50):
+            send_message(chat_id, "❌ Số lượng mã tạo mỗi lần phải từ <b>1</b> đến <b>50</b>.")
+            return True
+        count = int(args[0].strip())
+        raw_amt = args[1].replace(".", "").replace(",", "").strip()
+        if not raw_amt.isdigit() or int(raw_amt) <= 0:
+            send_message(chat_id, "❌ Số tiền giftcode không hợp lệ.")
+            return True
+        amt = int(raw_amt)
+        max_uses = 1
+        if len(args) >= 3 and args[2].strip().isdigit() and int(args[2].strip()) > 0:
+            max_uses = int(args[2].strip())
+
+        created_list = []
+        now_str = datetime.now(VN_TZ).strftime("%d/%m/%Y %H:%M:%S")
+        for _ in range(count):
+            while True:
+                code_str = "KK88-" + "".join(random.choices("ABCDEFGHJKLMNPQRSTUVWXYZ23456789", k=8))
+                if code_str not in giftcodes:
+                    break
+            giftcodes[code_str] = {
+                "code": code_str,
+                "amount": amt,
+                "max_uses": max_uses,
+                "used_by": [],
+                "created_by": str(user_obj.get("id", "")),
+                "created_at": now_str,
+            }
+            created_list.append(f"<code>{code_str}</code>")
+
+        save_data(data)
+        send_message(
+            chat_id,
+            f"✅ <b>Đã tạo {count} Giftcode thành công!</b>\n"
+            f"• Giá trị mỗi mã: <b>{_fmt_vnd(amt)}</b> | Số lượt: <b>{max_uses}</b>\n\n"
+            + "\n".join(created_list),
+        )
         return True
 
     if cmd == "/listcode":
@@ -1187,7 +1257,6 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
             save_data(data)
             send_message(chat_id, f"✅ Đã đặt số dư ID <code>{target_id}</code> thành <b>{_fmt_dot(amt)}</b>.")
         return True
-
     if cmd == "/chinhxx":
         tx = ensure_tx(data)
         if not args:
@@ -1609,7 +1678,78 @@ def _pick_rigged_dice(rig_mode: dict | None) -> list[int] | None:
     return None
 
 
-def _roll_dice_with_motion(chat_id, session_id: int, rig_mode: dict | None) -> list[int]:
+def _calc_sim_payout(dice: list[int], bets: list[dict]) -> int:
+    total = sum(dice)
+    win_payout = 0
+    for bet in bets:
+        stake = int(bet.get("amount", 0))
+        btype = bet.get("type")
+        target = bet.get("target")
+        is_cl2 = bool(bet.get("is_cl2", False))
+        won = False
+        mult = 0.0
+        if btype == "T":
+            won = total >= 11
+            mult = 2.3 if (is_cl2 and total not in (9, 10, 11, 12)) else (1.9 if not is_cl2 else 0.0)
+        elif btype == "X":
+            won = total <= 10
+            mult = 2.3 if (is_cl2 and total not in (9, 10, 11, 12)) else (1.9 if not is_cl2 else 0.0)
+        elif btype == "C":
+            won = (total % 2 == 0)
+            mult = 2.3 if (is_cl2 and total not in (9, 10, 11, 12)) else (1.9 if not is_cl2 else 0.0)
+        elif btype == "L":
+            won = (total % 2 == 1)
+            mult = 2.3 if (is_cl2 and total not in (9, 10, 11, 12)) else (1.9 if not is_cl2 else 0.0)
+        elif btype == "XIEN":
+            if target == "TC":
+                won = (total >= 11) and (total % 2 == 0)
+            elif target == "TL":
+                won = (total >= 11) and (total % 2 == 1)
+            elif target == "XC":
+                won = (total <= 10) and (total % 2 == 0)
+            elif target == "XL":
+                won = (total <= 10) and (total % 2 == 1)
+            mult = 3.0
+        elif btype == "D1" and target:
+            won = dice[0] == int(target)
+            mult = 5.0
+        elif btype == "D2" and target and len(str(target)) == 2:
+            won = (dice[0] == int(str(target)[0])) and (dice[1] == int(str(target)[1]))
+            mult = 10.0
+        elif btype == "D3" and target:
+            s_t = int(target)
+            won = total == s_t
+            mult = float(D3_MULTIPLIERS.get(s_t, 0))
+        if won and mult > 0:
+            win_payout += int(round(stake * mult))
+    return win_payout
+
+
+def _pick_weighted_dice(bets: list[dict]) -> list[int]:
+    all_combos = [[a, b, c] for a in range(1, 7) for b in range(1, 7) for c in range(1, 7)]
+    if not bets:
+        return random.choice(all_combos)
+
+    total_stake = sum(int(b.get("amount", 0)) for b in bets)
+    player_win_combos = []
+    house_win_combos = []
+
+    for combo in all_combos:
+        payout = _calc_sim_payout(combo, bets)
+        if payout > total_stake:
+            player_win_combos.append(combo)
+        else:
+            house_win_combos.append(combo)
+
+    want_player_win = random.random() < 0.30
+    if want_player_win and player_win_combos:
+        return random.choice(player_win_combos)
+    if not want_player_win and house_win_combos:
+        return random.choice(house_win_combos)
+    return random.choice(all_combos)
+
+
+def _roll_dice_with_motion(chat_id, session_id: int, rig_mode: dict | None, bets: list[dict] | None = None) -> list[int]:
     rigged = _pick_rigged_dice(rig_mode)
     if rigged:
         dice = rigged
@@ -1619,10 +1759,19 @@ def _roll_dice_with_motion(chat_id, session_id: int, rig_mode: dict | None) -> l
         )
         return dice
 
+    if bets:
+        dice = _pick_weighted_dice(bets)
+        send_message(
+            chat_id,
+            f"🎲 <b>{TX_BRAND_HEADER}</b>\n✨ Kết quả 3 viên XX phiên <b>#{session_id}</b>: <code>[ {' '.join(str(x) for x in dice)} ]</code>",
+        )
+        return dice
+
     return [send_dice_value(chat_id, "🎲"), send_dice_value(chat_id, "🎲"), send_dice_value(chat_id, "🎲")]
 
 
 def start_new_tx_round(data: dict, chat_id) -> None:
+    set_group_chat_locked(chat_id, False)
     tx = ensure_tx(data)
     now_ts = int(time.time())
     session_id = int(tx["session"])
@@ -1653,8 +1802,6 @@ def start_new_tx_round(data: dict, chat_id) -> None:
     )
     bot_deep_link = f"https://t.me/{REF_BOT_USERNAME}"
     send_message_markup(chat_id, text, {"inline_keyboard": [[{"text": "Vào bot chơi", "url": bot_deep_link}]]})
-
-
 def handle_tx_bet(data: dict, chat_id, uid: str, user: dict, text: str) -> bool:
     parts = text.strip().split()
     if len(parts) < 2:
@@ -1760,6 +1907,8 @@ def handle_tx_bet(data: dict, chat_id, uid: str, user: dict, text: str) -> bool:
         f"✅ Đã nhận cược <b>{bet_text_echo}</b> phiên <b>#{tx['session']}</b>",
     )
     return True
+
+
 def _build_12_chart(history: list[dict]) -> str:
     recent = history[-12:]
     if not recent:
@@ -1770,6 +1919,7 @@ def _build_12_chart(history: list[dict]) -> str:
 
 
 def settle_tx_and_open_cai(data: dict, chat_id) -> None:
+    set_group_chat_locked(chat_id, True)
     tx = ensure_tx(data)
     now_ts = int(time.time())
     session_id = int(tx["session"])
@@ -1782,6 +1932,7 @@ def settle_tx_and_open_cai(data: dict, chat_id) -> None:
 
     send_message(
         chat_id,
+        f"🔒 <b>Đã khóa chat nhóm để mở bát phiên #{session_id}!</b>\n"
         f"🎲 <b>{TX_BRAND_HEADER}</b>\n"
         f"🛑 <b>Hết thời gian đặt cược phiên #{session_id}</b>\n"
         f"🔵 TÀI: <b>{_fmt_dot(tai_sum)}</b>\n"
@@ -1791,7 +1942,7 @@ def settle_tx_and_open_cai(data: dict, chat_id) -> None:
     )
     send_message(chat_id, f"💥 <b>Bắt đầu tung XX phiên #{session_id}</b> — <i>{TX_BRAND_HEADER}</i>")
 
-    dice = _roll_dice_with_motion(chat_id, session_id, tx.get("rig_mode"))
+    dice = _roll_dice_with_motion(chat_id, session_id, tx.get("rig_mode"), bets)
     total = sum(dice)
     verdict = "TÀI" if total >= 11 else "XỈU"
     parity = "LẺ" if (total % 2 == 1) else "CHẴN"
@@ -1802,6 +1953,7 @@ def settle_tx_and_open_cai(data: dict, chat_id) -> None:
     total_lose = 0
     pot_add = 0
     player_summaries: dict[str, dict] = {}
+    winner_uids: list[str] = []
 
     for bet in bets:
         b_uid = str(bet.get("uid", ""))
@@ -1857,6 +2009,8 @@ def settle_tx_and_open_cai(data: dict, chat_id) -> None:
             total_win += payout
             summary["payout"] += payout
             summary["items"].append(f"✅ <b>{label}</b> ({_fmt_dot(stake)}) ➡️ +<b>{_fmt_dot(payout)}</b>")
+            if b_uid and b_uid not in winner_uids:
+                winner_uids.append(b_uid)
             if isinstance(u_info, dict):
                 ensure_user_fields(u_info)
                 u_info["balance"] = int(u_info.get("balance", 0)) + payout
@@ -1873,6 +2027,32 @@ def settle_tx_and_open_cai(data: dict, chat_id) -> None:
                 record_ref_loss_commission(data, u_info, stake)
 
     tx["pot"] = int(tx.get("pot", 500_000)) + pot_add
+
+    jackpot_notice = ""
+    if dice in ([1, 1, 1], [6, 6, 6]):
+        jackpot_pool = int(tx.get("pot", 500_000))
+        recipients = winner_uids if winner_uids else [u for u in player_summaries.keys() if u]
+        if recipients and jackpot_pool > 0:
+            share = jackpot_pool // len(recipients)
+            for r_uid in recipients:
+                r_user = users.get(r_uid)
+                if isinstance(r_user, dict):
+                    ensure_user_fields(r_user)
+                    r_user["balance"] = int(r_user.get("balance", 0)) + share
+            tx["pot"] = 500_000
+            jackpot_notice = (
+                f"\n\n💥🎰 <b>NỔ HŨ BÃO {''.join(str(x) for x in dice)}!</b> 🎰💥\n"
+                f"• Tổng quỹ hũ nổ: <b>{_fmt_dot(jackpot_pool)}</b>\n"
+                f"• Chia cho <b>{len(recipients)}</b> người chơi: +<b>{_fmt_dot(share)}</b> / người\n"
+                f"• Hũ khởi tạo lại: <b>500.000</b>"
+            )
+        else:
+            tx["pot"] = 500_000
+            jackpot_notice = (
+                f"\n\n💥🎰 <b>NỔ HŨ BÃO {''.join(str(x) for x in dice)}!</b> 🎰💥\n"
+                f"• Phiên không có người nhận thưởng hũ, quỹ hũ reset về <b>500.000</b>."
+            )
+
     history = tx.setdefault("history", [])
     history.append({"session": session_id, "dice": dice, "total": total, "verdict": verdict, "parity": parity})
     tx["history"] = history[-30:]
@@ -1923,9 +2103,10 @@ def settle_tx_and_open_cai(data: dict, chat_id) -> None:
         time.sleep(0.03)
 
     bot_nap_link = f"https://t.me/{REF_BOT_USERNAME}?start=nap"
+    bot_home_link = f"https://t.me/{REF_BOT_USERNAME}"
     markup = {
         "inline_keyboard": [
-            [{"text": "Nạp tiền", "url": bot_nap_link}, {"text": "Lịch sử phiên", "callback_data": "tx:history"}]
+            [{"text": "Nạp tiền", "url": bot_nap_link}, {"text": "Vào bot KK88", "url": bot_home_link}]
         ]
     }
     send_message_markup(
@@ -1937,7 +2118,8 @@ def settle_tx_and_open_cai(data: dict, chat_id) -> None:
         f"• Tổng thắng: <b>{_fmt_dot(total_win)}</b>\n"
         f"• Tổng thua: <b>{_fmt_dot(total_lose)}</b>\n"
         f"• Cộng hũ: <b>+{_fmt_dot(pot_add)}</b>\n"
-        f"• Hũ hiện tại: <b>{_fmt_dot(tx['pot'])}</b>\n\n"
+        f"• Hũ hiện tại: <b>{_fmt_dot(tx['pot'])}</b>"
+        f"{jackpot_notice}\n\n"
         f"📊 <b>Thống kê 12 phiên gần nhất:</b>\n{_build_12_chart(tx['history'])}",
         markup,
     )
@@ -2106,52 +2288,7 @@ def _send_tx_countdown_mark(data: dict, chat_id, sec_left: int) -> None:
         extra_lines.append("🔥 Cửa phụ: " + " | ".join(phu_parts))
     if xien_total > 0:
         xien_title = matched_labels[0] if len(matched_labels) == 1 else "XIÊN"
-        extra_lines.append(f"💎 {xien_title}: <b>{_fmt_dot(xien_total)}</b>")
-
-    extra_block = ("\n\n" + "\n".join(extra_lines)) if extra_lines else ""
-
-    text = (
-        f"🐸 <b>Còn {sec_left} giây phiên #{tx['session']}</b>\n"
-        f"🔵 TÀI: <b>{_fmt_dot(tai_sum)}</b>\n"
-        f"🔴 XỈU: <b>{_fmt_dot(xiu_sum)}</b>\n\n"
-        f"⚪ CHẴN: <b>{_fmt_dot(chan_sum)}</b>\n"
-        f"⚫ LẺ: <b>{_fmt_dot(le_sum)}</b>"
-        f"{extra_block}"
-    )
-    bot_deep_link = f"https://t.me/{REF_BOT_USERNAME}?start=nap"
-    send_message_markup(
-        chat_id,
-        text,
-        {"inline_keyboard": [[{"text": "💸 Nạp tiền tại đây", "url": bot_deep_link}]]},
-    )
-
-
-def tick_tx_scheduler(data: dict) -> None:
-    settle_daily_leaderboards_if_midnight(data)
-    if not GROUP_CHAT_ID or GROUP_CHAT_ID == "DAN_ID_NHOM_VAO_DAY":
-        return
-    tx = ensure_tx(data)
-    now_ts = int(time.time())
-    phase = tx.get("phase", "idle")
-    if phase == "idle":
-        start_new_tx_round(data, GROUP_CHAT_ID)
-    elif phase == "betting":
-        start_ts = int(tx.get("round_start_ts", 0))
-        if start_ts > 0:
-            elapsed = now_ts - start_ts
-            announced = tx.setdefault("announced_marks", [])
-            for mark in (40, 20, 10):
-                trigger_at = ROUND_DURATION_SEC - mark
-                if trigger_at >= 0 and elapsed >= trigger_at and mark not in announced:
-                    announced.append(mark)
-                    _send_tx_countdown_mark(data, GROUP_CHAT_ID, mark)
-            if elapsed >= ROUND_DURATION_SEC:
-                settle_tx_and_open_cai(data, GROUP_CHAT_ID)
-    elif phase == "cai_window":
-        end_ts = int(tx.get("cai_end_ts", 0))
-        if end_ts > 0 and now_ts >= end_ts:
-            start_new_tx_round(data, GROUP_CHAT_ID)
-def handle_callback(cq: dict, data: dict) -> None:
+        extra_lines.append(f"💎 {xien_title}: <b>{_fmt_dot(xien_def handle_callback(cq: dict, data: dict) -> None:
     cb_id = cq.get("id")
     cb_data = cq.get("data", "")
     msg = cq.get("message", {})
@@ -2423,6 +2560,8 @@ def handle_callback(cq: dict, data: dict) -> None:
             for h in reversed(hist)
         ]
         send_message(chat_id, f"🎲 <b>{TX_BRAND_HEADER}</b>\n📜 <b>Lịch sử 10 phiên gần nhất:</b>\n\n" + "\n".join(lines))
+
+
 def handle_message(msg: dict, data: dict) -> None:
     chat = msg.get("chat", {})
     chat_id = chat.get("id")
@@ -2658,10 +2797,4 @@ def _start_web_server() -> None:
 if __name__ == "__main__":
     _start_web_server()
     if len(sys.argv) > 1 and sys.argv[1] == "tick":
-        d = load_data()
-        tick_tx_scheduler(d)
-        save_data(d)
-    elif len(sys.argv) > 1 and sys.argv[1] == "once":
-        run_once_poll()
-    else:
-        run_forever()
+        d 
