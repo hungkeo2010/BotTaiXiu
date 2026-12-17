@@ -1,3 +1,4 @@
+
 import os
 import random
 import time
@@ -9,6 +10,24 @@ TELEGRAM_API = f"https://api.telegram.org/bot{BOT_TOKEN}"
 GROUP_CHAT_ID = int(os.getenv("GROUP_CHAT_ID", "0").strip() or "0")
 MANUAL_GROUP_CHAT_ID = -1006041498179
 TX_GROUP_ID = MANUAL_GROUP_CHAT_ID or GROUP_CHAT_ID
+
+_ENV_ADMIN_IDS = {
+    x.strip()
+    for x in os.getenv("ADMIN_IDS", "").split(",")
+    if x.strip().isdigit()
+}
+MANUAL_ADMIN_IDS: set[str] = {
+    # Dán ID Telegram của admin vào đây, ví dụ: "123456789"
+}
+ADMIN_IDS: set[str] = 9218860164 or _ENV_ADMIN_IDS
+
+
+def is_admin(user_obj: dict | None) -> bool:
+    if not isinstance(user_obj, dict):
+        return False
+    uid = str(user_obj.get("id", "")).strip()
+    return bool(uid and uid in ADMIN_IDS)
+
 
 GROUP_LINK = "https://t.me/chatmu88"
 CODE_CHANNEL_LINK = "https://t.me/chatmu88"
@@ -24,7 +43,6 @@ MAX_WITHDRAW = 50_000_000
 
 TX_MIN_BET = 1_000
 TX_MAX_BET = 3_000_000
-
 
 def is_tan_thu(user: dict) -> bool:
     ensure_user_fields(user)
