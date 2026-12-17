@@ -11,9 +11,9 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 import requests
 
-BOT_TOKEN = "9211590100:AAE2WQPgs9F9ffejI4FuGgSAPO9WWd_6BKc"
+BOT_TOKEN = "9063036837:AAH8ACBYGgpUv--AfPGWcWUhBE_v2aLamc4"
 ADMIN_ID = "9218860164"
-GROUP_CHAT_ID = "-1005923767512"
+GROUP_CHAT_ID = "-1006041498179"
 
 GROUP_LINK = "https://t.me/chatmu88"
 CODE_CHANNEL_LINK = "https://t.me/chatmu88"
