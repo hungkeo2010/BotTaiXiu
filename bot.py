@@ -502,3 +502,6 @@ def run_bot_loop() -> None:
             break
         except Exception:
             time.sleep(1.0)
+if __name__ == "__main__":
+    run_bot_loop()
+
