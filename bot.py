@@ -6,9 +6,8 @@ from datetime import datetime
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip() or "9063036837:AAH8ACBYGgpUv--AfPGWcWUhBE_v2aLamc4"
 TELEGRAM_API = f"https://api.telegram.org/bot{BOT_TOKEN}"
 
-# Dán ID nhóm chat vào MANUAL_GROUP_CHAT_ID (ví dụ: -1006041498179) hoặc đặt biến môi trường GROUP_CHAT_ID
-GROUP_CHAT_ID = int(os.getenv("GROUP_CHAT_ID", "-1006041498179").strip() or "0")
-MANUAL_GROUP_CHAT_ID = 0
+GROUP_CHAT_ID = int(os.getenv("GROUP_CHAT_ID", "0").strip() or "0")
+MANUAL_GROUP_CHAT_ID = -1006041498179
 TX_GROUP_ID = MANUAL_GROUP_CHAT_ID or GROUP_CHAT_ID
 
 GROUP_LINK = "https://t.me/chatmu88"
@@ -25,6 +24,7 @@ MAX_WITHDRAW = 50_000_000
 
 TX_MIN_BET = 1_000
 TX_MAX_BET = 3_000_000
+
 
 def is_tan_thu(user: dict) -> bool:
     ensure_user_fields(user)
