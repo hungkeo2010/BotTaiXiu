@@ -17,6 +17,9 @@ concurrency:
 jobs:
   export-report:
     runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -149,6 +152,7 @@ jobs:
 
           expected_user = os.environ.get("ADMIN_WEB_USER", "")
           expected_hash = os.environ.get("ADMIN_WEB_PASS_SHA256", "").lower()
+
           out_html = f"""<!doctype html>
 <html lang="vi">
 <head>
