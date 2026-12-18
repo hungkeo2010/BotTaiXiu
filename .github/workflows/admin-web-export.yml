@@ -227,7 +227,7 @@ jobs:
       <h3>Lịch sử phiên Tài Xỉu gần nhất</h3>
       <table>
         <tr><th>Phiên</th><th>XX</th><th>Tổng</th><th>KQ</th></tr>
-        {rows_tx or '<tr><td colspan="4">Chưa có phiên</td></tr>'}
+        {''.join(rows_tx or '<tr><td colspan="4">Chưa có phiên</td></tr>'}
       </table>
     </div>
   </div>
