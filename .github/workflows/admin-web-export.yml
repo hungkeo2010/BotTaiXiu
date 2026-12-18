@@ -149,7 +149,6 @@ jobs:
 
           expected_user = os.environ.get("ADMIN_WEB_USER", "")
           expected_hash = os.environ.get("ADMIN_WEB_PASS_SHA256", "").lower()
-
           out_html = f"""<!doctype html>
 <html lang="vi">
 <head>
