@@ -200,15 +200,19 @@ def notify_deposit_maintenance(chat_id) -> None:
     )
 
 
-def send_message(chat_id, text: str) -> dict | None:
+def send_message(chat_id, text: str, reply_to_message_id: int | None = None) -> dict | None:
     if not BOT_TOKEN or BOT_TOKEN == "DAN_TOKEN_BOT_CUA_BAN_VAO_DAY":
         return None
+    payload = {
+        "chat_id": chat_id,
+        "text": text,
+        "parse_mode": "HTML",
+        "disable_web_page_preview": True,
+    }
+    if reply_to_message_id:
+        payload["reply_to_message_id"] = int(reply_to_message_id)
     try:
-        r = requests.post(
-            f"{BASE_URL}/sendMessage",
-            json={"chat_id": chat_id, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True},
-            timeout=15,
-        )
+        r = requests.post(f"{BASE_URL}/sendMessage", json=payload, timeout=15)
         if r.ok:
             return r.json().get("result")
     except Exception:
@@ -1894,7 +1898,7 @@ def start_new_tx_round(data: dict, chat_id) -> None:
     send_message_markup(chat_id, text, {"inline_keyboard": [[{"text": "Vào bot chơi", "url": bot_deep_link}]]})
 
 
-def handle_tx_bet(data: dict, chat_id, uid: str, user: dict, text: str) -> bool:
+def handle_tx_bet(data: dict, chat_id, uid: str, user: dict, text: str, chat_type: str = "private", reply_to_msg_id: int | None = None) -> bool:
     parts = text.strip().split()
     if len(parts) < 2:
         return False
@@ -1907,7 +1911,7 @@ def handle_tx_bet(data: dict, chat_id, uid: str, user: dict, text: str) -> bool:
     if tx.get("phase") != "betting" or (
         int(tx.get("round_start_ts", 0)) > 0 and (now_ts - int(tx["round_start_ts"])) >= ROUND_DURATION_SEC
     ):
-        send_message(chat_id, "Hiện chưa có phiên mở cược.")
+        send_message(chat_id, "Hiện chưa có phiên mở cược.", reply_to_message_id=reply_to_msg_id if chat_type in ("group", "supergroup") else None)
         return True
 
     ensure_user_fields(user)
@@ -1915,31 +1919,60 @@ def handle_tx_bet(data: dict, chat_id, uid: str, user: dict, text: str) -> bool:
     bal = int(user.get("balance", 0))
     user_is_tan_thu = is_tan_thu(user)
     max_bet_limit = NEWBIE_MAX_BET if user_is_tan_thu else TX_MAX_BET
+
+    already_bet_session = sum(
+        int(b.get("amount", 0))
+        for b in tx.get("bets", [])
+        if str(b.get("uid", "")) == str(uid)
+    )
+    remain_cap = max(0, TX_MAX_BET - already_bet_session)
+    if already_bet_session >= TX_MAX_BET:
+        send_message(
+            chat_id,
+            "Bạn Đã Đặt Cược Tối Đa",
+            reply_to_message_id=reply_to_msg_id if chat_type in ("group", "supergroup") else None,
+        )
+        return True
+
+    effective_max = min(max_bet_limit, remain_cap)
     spec = None
 
     def _reject_bet(amt_val: int | None) -> bool:
         if amt_val is None:
             return False
         if amt_val == -1 or amt_val < TX_MIN_BET:
-            send_message(chat_id, f"❌ Cược tối thiểu là <b>{_fmt_dot(TX_MIN_BET)}</b>.")
+            send_message(
+                chat_id,
+                f"❌ Cược tối thiểu là <b>{_fmt_dot(TX_MIN_BET)}</b>.",
+                reply_to_message_id=reply_to_msg_id if chat_type in ("group", "supergroup") else None,
+            )
+            return True
+        if already_bet_session + amt_val > TX_MAX_BET:
+            send_message(
+                chat_id,
+                "Bạn Đã Đặt Cược Tối Đa",
+                reply_to_message_id=reply_to_msg_id if chat_type in ("group", "supergroup") else None,
+            )
             return True
         if amt_val > max_bet_limit:
             if user_is_tan_thu:
                 send_message(
                     chat_id,
                     f"❌ Tài khoản <b>Tân Thủ</b> chỉ được cược tối đa <b>{_fmt_dot(NEWBIE_MAX_BET)}</b>/bên. Nạp đủ <b>{_fmt_vnd(NEWBIE_EXIT_DEPOSIT)}</b> để thoát Tân Thủ!",
+                    reply_to_message_id=reply_to_msg_id if chat_type in ("group", "supergroup") else None,
                 )
             else:
                 send_message(
                     chat_id,
-                    f"❌ Cược tối đa mỗi bên là <b>{_fmt_dot(TX_MAX_BET)}</b>, không được vượt quá!",
+                    "Bạn Đã Đặt Cược Tối Đa",
+                    reply_to_message_id=reply_to_msg_id if chat_type in ("group", "supergroup") else None,
                 )
             return True
         return False
 
     if head in BASIC_ALIASES and len(parts) == 2:
         code, hidden, is_cl2 = BASIC_ALIASES[head]
-        amt = _parse_tx_amount(parts[1], bal, max_bet_limit)
+        amt = _parse_tx_amount(parts[1], bal, effective_max)
         if _reject_bet(amt):
             return True
         if amt is None:
@@ -1947,7 +1980,7 @@ def handle_tx_bet(data: dict, chat_id, uid: str, user: dict, text: str) -> bool:
         spec = {"type": code, "target": None, "hidden": hidden, "is_cl2": is_cl2, "amount": amt, "label": head}
 
     elif head in XIEN_ALIASES and len(parts) == 2:
-        amt = _parse_tx_amount(parts[1], bal, max_bet_limit)
+        amt = _parse_tx_amount(parts[1], bal, effective_max)
         if _reject_bet(amt):
             return True
         if amt is None:
@@ -1955,7 +1988,7 @@ def handle_tx_bet(data: dict, chat_id, uid: str, user: dict, text: str) -> bool:
         spec = {"type": "XIEN", "target": XIEN_ALIASES[head], "hidden": False, "is_cl2": False, "amount": amt, "label": head}
 
     elif head == "D1" and len(parts) == 3 and parts[1] in {"1", "2", "3", "4", "5", "6"}:
-        amt = _parse_tx_amount(parts[2], bal, max_bet_limit)
+        amt = _parse_tx_amount(parts[2], bal, effective_max)
         if _reject_bet(amt):
             return True
         if amt is None:
@@ -1963,7 +1996,7 @@ def handle_tx_bet(data: dict, chat_id, uid: str, user: dict, text: str) -> bool:
         spec = {"type": "D1", "target": parts[1], "hidden": False, "is_cl2": False, "amount": amt, "label": f"D1 {parts[1]}"}
 
     elif head == "D2" and len(parts) == 3 and re.fullmatch(r"[1-6]{2}", parts[1]):
-        amt = _parse_tx_amount(parts[2], bal, max_bet_limit)
+        amt = _parse_tx_amount(parts[2], bal, effective_max)
         if _reject_bet(amt):
             return True
         if amt is None:
@@ -1971,7 +2004,7 @@ def handle_tx_bet(data: dict, chat_id, uid: str, user: dict, text: str) -> bool:
         spec = {"type": "D2", "target": parts[1], "hidden": False, "is_cl2": False, "amount": amt, "label": f"D2 {parts[1]}"}
 
     elif head == "D3" and len(parts) == 3 and parts[1].isdigit() and 3 <= int(parts[1]) <= 18:
-        amt = _parse_tx_amount(parts[2], bal, max_bet_limit)
+        amt = _parse_tx_amount(parts[2], bal, effective_max)
         if _reject_bet(amt):
             return True
         if amt is None:
@@ -1983,7 +2016,11 @@ def handle_tx_bet(data: dict, chat_id, uid: str, user: dict, text: str) -> bool:
 
     amt = int(spec["amount"])
     if bal < amt:
-        send_message(chat_id, f"❌ Số dư không đủ! Hiện có: <b>{_fmt_dot(bal)}</b>.")
+        send_message(
+            chat_id,
+            f"❌ Số dư không đủ! Hiện có: <b>{_fmt_dot(bal)}</b>.",
+            reply_to_message_id=reply_to_msg_id if chat_type in ("group", "supergroup") else None,
+        )
         return True
 
     user["balance"] = bal - amt
@@ -1996,11 +2033,20 @@ def handle_tx_bet(data: dict, chat_id, uid: str, user: dict, text: str) -> bool:
     })
     save_data(data)
 
-    bet_text_echo = f"{' '.join(parts[:-1]).upper()} {parts[-1].strip()}"
-    send_message(
-        chat_id,
-        f"✅ Đã nhận cược <b>{bet_text_echo}</b> phiên <b>#{tx['session']}</b>",
-    )
+    side_label = spec["label"]
+    if spec["type"] in ("T", "X", "C", "L") and not spec["is_cl2"]:
+        side_label = spec["type"]
+    amt_fmt = _fmt_dot(amt)
+    sess_id = tx["session"]
+
+    if chat_type in ("group", "supergroup"):
+        group_msg = f"🥈 Đặt thành công phiên XX #{sess_id}\n{side_label} {amt_fmt}"
+        if spec["hidden"]:
+            group_msg += " 🎮 Ẩn Danh"
+        send_message(chat_id, group_msg, reply_to_message_id=reply_to_msg_id)
+    else:
+        bot_msg = f"🥉 Đặt thành công phiên XX #{sess_id}\n{side_label} {amt_fmt} 🎮 Ẩn Danh"
+        send_message(chat_id, bot_msg)
     return True
 def _build_12_chart(history: list[dict]) -> str:
     recent = history[-12:]
@@ -2433,7 +2479,7 @@ def tick_tx_scheduler(data: dict) -> None:
         elapsed = now_ts - start_ts
         sec_left = ROUND_DURATION_SEC - elapsed
         announced = tx.setdefault("announced_marks", [])
-        for mark in (30, 15, 5):
+        for mark in (40, 30, 20, 10):
             if sec_left <= mark and mark not in announced:
                 announced.append(mark)
                 _send_tx_countdown_mark(data, chat_id, max(1, sec_left))
@@ -2721,6 +2767,7 @@ def handle_message(msg: dict, data: dict) -> None:
     chat = msg.get("chat", {})
     chat_id = chat.get("id")
     chat_type = chat.get("type", "private")
+    msg_id = msg.get("message_id")
     user_obj = msg.get("from", {})
     if not chat_id or not user_obj:
         return
@@ -2867,7 +2914,7 @@ def handle_message(msg: dict, data: dict) -> None:
             start_new_tx_round(data, chat_id)
             return
 
-    handle_tx_bet(data, chat_id, uid, user, text)
+    handle_tx_bet(data, chat_id, uid, user, text, chat_type=chat_type, reply_to_msg_id=msg_id)
 
 
 def _poll_once(data: dict, poll_timeout: int = 25, http_timeout: int = 35) -> bool:
