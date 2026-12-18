@@ -155,6 +155,10 @@ def _fmt_top_k(val: int) -> str:
     return _fmt_dot(val) + " k"
 
 
+def _has_valid_group_chat() -> bool:
+    return bool(GROUP_CHAT_ID and str(GROUP_CHAT_ID).strip() not in ("", "0", "DAN_ID_NHOM_VAO_DAY"))
+
+
 def load_data() -> dict:
     if not os.path.exists(DATA_FILE):
         return {
@@ -451,6 +455,42 @@ def record_group_interaction(data: dict, chat_type: str, uid: str, user: dict, t
     user["chat_msg_today"] = int(user.get("chat_msg_today", 0)) + 1
 
 
+def notify_group_deposit_success(uid: str, amount: int, bonus: int) -> None:
+    if not _has_valid_group_chat():
+        return
+    pct = int(round(DEPOSIT_BONUS_RATE * 100)) if round(DEPOSIT_BONUS_RATE * 100, 2).is_integer() else round(DEPOSIT_BONUS_RATE * 100, 2)
+    send_message(
+        GROUP_CHAT_ID,
+        "🎁 <b>Nạp thành công</b>\n\n"
+        f"⚡️ Player：<code>{_mask_uid(uid)}</code>\n"
+        f"🤑 Nạp：<b>{_fmt_dot(amount)}</b>\n"
+        f"🎁 Thưởng {pct}%：+<b>{_fmt_dot(bonus)}</b>\n\n"
+        "Chúc bạn may mắn!",
+    )
+
+
+def notify_group_withdraw_success(uid: str, receive_amount: int) -> None:
+    if not _has_valid_group_chat():
+        return
+    send_message(
+        GROUP_CHAT_ID,
+        "💸 <b>Rút thành công</b>\n\n"
+        f"⚡️ Player：<code>{_mask_uid(uid)}</code>\n"
+        f"🤑 Rút：<b>{_fmt_dot(receive_amount)}</b>\n\n"
+        "Chúc mừng!",
+    )
+
+
+def notify_group_giftcode_success(uid: str, code_str: str, reward: int) -> None:
+    if not _has_valid_group_chat():
+        return
+    send_message(
+        GROUP_CHAT_ID,
+        f"↪️ Người chơi <code>{_mask_uid(uid)}</code>\n"
+        f"Nhận giftcode <code>{code_str}</code> thành công! Giá trị: <b>{_fmt_dot(reward)}</b>",
+    )
+
+
 def handle_nhan_tanthu(data: dict, chat_id, uid: str, user: dict) -> None:
     ensure_user_fields(user)
     if not user.get("tan_thu_unlocked", True):
@@ -553,6 +593,7 @@ def handle_nhap_code(data: dict, chat_id, uid: str, user: dict, args: list[str])
         f"• Nhận thưởng: +<b>{_fmt_vnd(reward)}</b>\n"
         f"• Số dư hiện tại: <b>{_fmt_dot(user['balance'])}</b>",
     )
+    notify_group_giftcode_success(uid, code_str, reward)
 
 
 def handle_tao_code(data: dict, chat_id, user_obj: dict, args: list[str]) -> None:
@@ -1506,6 +1547,7 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
                 )
             save_data(data)
             send_message(chat_id, f"✅ Đã duyệt nạp <code>{code}</code> (tổng cộng: <b>{_fmt_dot(total_credit)}</b>).")
+            notify_group_deposit_success(str(dep.get("uid", "")), amt, bonus)
         else:
             dep["status"] = "rejected"
             save_data(data)
@@ -1519,6 +1561,7 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
             return True
         target_user = users.get(str(wd.get("uid")))
         amt = int(wd.get("amount", 0))
+        rec_amt = int(wd.get("receive", amt))
         if cmd == "/duyetrut":
             wd["status"] = "approved"
             if isinstance(target_user, dict):
@@ -1527,6 +1570,7 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
                 send_message(wd["uid"], f"✅ Đơn rút <code>{code}</code> đã duyệt!")
             save_data(data)
             send_message(chat_id, f"✅ Đã duyệt rút <code>{code}</code>.")
+            notify_group_withdraw_success(str(wd.get("uid", "")), rec_amt)
         else:
             wd["status"] = "rejected"
             if isinstance(target_user, dict):
@@ -1791,6 +1835,49 @@ def _roll_dice_with_motion(chat_id, session_id: int, rig_mode: dict | None, bets
     return [d1, d2, d3]
 
 
+def _bet_display_name(spec: dict) -> str:
+    btype = str(spec.get("type", "")).upper()
+    target = spec.get("target")
+    if btype == "T":
+        return "Tài"
+    if btype == "X":
+        return "Xỉu"
+    if btype == "C":
+        return "Chẵn"
+    if btype == "L":
+        return "Lẻ"
+    if btype == "XIEN" and target:
+        return f"Xiên {target}"
+    if btype == "D1" and target:
+        return f"D1 {target}"
+    if btype == "D2" and target:
+        return f"D2 {target}"
+    if btype == "D3" and target:
+        return f"D3 {target}"
+    return str(spec.get("label", btype))
+
+
+def _bet_rate_and_payout(spec: dict, amt: int) -> tuple[str, int]:
+    btype = str(spec.get("type", "")).upper()
+    target = spec.get("target")
+    is_cl2 = bool(spec.get("is_cl2", False))
+    if btype in ("T", "X", "C", "L"):
+        mult = 2.3 if is_cl2 else 1.92
+    elif btype == "XIEN":
+        mult = 3.0
+    elif btype == "D1":
+        mult = 5.0
+    elif btype == "D2":
+        mult = 10.0
+    elif btype == "D3":
+        mult = float(D3_MULTIPLIERS.get(int(target), 7)) if target else 7.0
+    else:
+        mult = 1.92
+    rate_str = f"x{int(mult)}" if float(mult).is_integer() else f"x{mult}"
+    win_amt = int(round(amt * mult))
+    return rate_str, win_amt
+
+
 def start_new_tx_round(data: dict, chat_id) -> None:
     set_group_chat_locked(chat_id, False)
     tx = ensure_tx(data)
@@ -1950,9 +2037,11 @@ def handle_tx_bet(data: dict, chat_id, uid: str, user: dict, text: str, chat_typ
         )
         return True
 
+    bet_code = "".join(random.choices("ABCDEFGHJKLMNPQRSTUVWXYZ0123456789", k=15))
     user["balance"] = bal - amt
     record_wager(user, amt)
     tx["bets"].append({
+        "code": bet_code,
         "uid": uid, "name": user.get("name", "Người chơi"),
         "type": spec["type"], "target": spec["target"],
         "hidden": spec["hidden"], "is_cl2": spec["is_cl2"],
@@ -1960,20 +2049,30 @@ def handle_tx_bet(data: dict, chat_id, uid: str, user: dict, text: str, chat_typ
     })
     save_data(data)
 
-    side_label = spec["label"]
-    if spec["type"] in ("T", "X", "C", "L") and not spec["is_cl2"]:
-        side_label = spec["type"]
+    side_name = _bet_display_name(spec)
+    rate_str, win_amt = _bet_rate_and_payout(spec, amt)
     amt_fmt = _fmt_dot(amt)
+    win_fmt = _fmt_dot(win_amt)
     sess_id = tx["session"]
-    group_msg = f"🥈 Đặt thành công phiên XX #{sess_id}\n{side_label} {amt_fmt} 🎮 Ẩn Danh"
 
     if chat_type in ("group", "supergroup"):
+        group_msg = (
+            f"✅ Đặt thành công — Phiên #{sess_id}\n\n"
+            f"⚡️ ID：<code>{_mask_uid(uid)}</code>\n"
+            f"🎯 {side_name} · <b>{amt_fmt}</b>\n"
+            f"💲 Tỷ lệ {rate_str} · Thắng <b>{win_fmt}</b>\n\n"
+            f"📎 Mã：<code>{bet_code}</code>"
+        )
         send_message(chat_id, group_msg, reply_to_message_id=reply_to_msg_id)
     else:
-        bot_msg = f"🥉 Đặt thành công phiên XX #{sess_id}\n{side_label} {amt_fmt} 🎮 Ẩn Danh"
-        send_message(chat_id, bot_msg)
-        if GROUP_CHAT_ID and str(GROUP_CHAT_ID).strip() not in ("", "0", "DAN_ID_NHOM_VAO_DAY"):
-            send_message(GROUP_CHAT_ID, group_msg)
+        bot_msg = (
+            f"✅ Đặt thành công — Phiên #{sess_id}\n\n"
+            "Ẩn Danh\n"
+            f"🎯 {side_name} · <b>{amt_fmt}</b>\n"
+            f"💲 Tỷ lệ {rate_str} · Thắng <b>{win_fmt}</b>\n\n"
+            f"📎 Mã：<code>{bet_code}</code>"
+        )
+        send_message(chat_id, bot_msg, reply_to_message_id=reply_to_msg_id)
     return True
 def _build_12_chart(history: list[dict]) -> str:
     recent = history[-12:]
@@ -2316,7 +2415,7 @@ def settle_daily_leaderboards_if_midnight(data: dict) -> None:
         chat_lines.append(f"• Top {idx + 1} (<b>{label}</b>): +<b>{_fmt_vnd(rw)}</b>")
 
     meta["last_settled_date"] = today_str
-    if GROUP_CHAT_ID and GROUP_CHAT_ID != "DAN_ID_NHOM_VAO_DAY":
+    if _has_valid_group_chat():
         msg_parts = [f"🎁 <b>TỔNG KẾT &amp; TRẢ THƯỞNG NGÀY {today_str}</b>"]
         if bet_lines:
             msg_parts.append("\n🔥 <b>TOP CƯỢC NGÀY:</b>\n" + "\n".join(bet_lines))
@@ -2347,7 +2446,7 @@ def tick_tx_scheduler(data: dict) -> None:
     settle_daily_leaderboards_if_midnight(data)
     tx = ensure_tx(data)
     chat_id = GROUP_CHAT_ID
-    if not chat_id or str(chat_id).strip() in ("", "0", "DAN_ID_NHOM_VAO_DAY"):
+    if not _has_valid_group_chat():
         return
 
     now_ts = int(time.time())
@@ -2366,7 +2465,7 @@ def tick_tx_scheduler(data: dict) -> None:
         sec_left = ROUND_DURATION_SEC - elapsed
         announced = tx.setdefault("announced_marks", [])
         triggered = False
-        for mark in (40, 30, 20, 10):
+        for mark in (40, 20, 10):
             if sec_left <= mark and mark not in announced:
                 announced.append(mark)
                 _send_tx_countdown_mark(data, chat_id, mark)
@@ -2427,6 +2526,7 @@ def handle_callback(cq: dict, data: dict) -> None:
                     )
                 save_data(data)
                 send_message(chat_id, f"✅ Đã duyệt nạp <code>{code}</code> (tổng cộng: <b>{_fmt_dot(total_credit)}</b>).")
+                notify_group_deposit_success(str(dep.get("uid", "")), amt, bonus)
             else:
                 dep["status"] = "rejected"
                 save_data(data)
@@ -2442,6 +2542,7 @@ def handle_callback(cq: dict, data: dict) -> None:
                 return
             target_user = users.get(str(wd.get("uid")))
             amt = int(wd.get("amount", 0))
+            rec_amt = int(wd.get("receive", amt))
             if action == "ok":
                 wd["status"] = "approved"
                 if isinstance(target_user, dict):
@@ -2450,6 +2551,7 @@ def handle_callback(cq: dict, data: dict) -> None:
                     send_message(wd["uid"], f"✅ Đơn rút <code>{code}</code> đã duyệt!")
                 save_data(data)
                 send_message(chat_id, f"✅ Đã duyệt rút <code>{code}</code>.")
+                notify_group_withdraw_success(str(wd.get("uid", "")), rec_amt)
             else:
                 wd["status"] = "rejected"
                 if isinstance(target_user, dict):
