@@ -31,6 +31,7 @@ jobs:
           ADMIN_WEB_PASS_SHA256: ${{ secrets.ADMIN_WEB_PASS_SHA256 }}
         run: |
           python - <<'EOF'
+          import hashlib
           import html
           import json
           import os
@@ -150,8 +151,12 @@ jobs:
               for h in tx_hist
           ) or '<tr><td colspan="4">Chưa có phiên</td></tr>'
 
-          expected_user = os.environ.get("ADMIN_WEB_USER", "")
-          expected_hash = os.environ.get("ADMIN_WEB_PASS_SHA256", "").lower()
+          expected_user = (os.environ.get("ADMIN_WEB_USER") or "hungkeo2011").strip()
+          raw_pw = (os.environ.get("ADMIN_WEB_PASS_SHA256") or "luctuanhung1").strip()
+          if len(raw_pw) == 64 and all(c in "0123456789abcdefABCDEF" for c in raw_pw):
+              expected_hash = raw_pw.lower()
+          else:
+              expected_hash = hashlib.sha256(raw_pw.encode("utf-8")).hexdigest()
           tpl = """<!doctype html>
           <html lang="vi">
           <head>
@@ -244,7 +249,6 @@ jobs:
                 const u = document.getElementById("u").value.trim();
                 const p = document.getElementById("p").value;
                 const err = document.getElementById("err");
-                if(!EU || !EH){ err.innerText = "Chưa cấu hình Secrets ADMIN_WEB_USER / ADMIN_WEB_PASS_SHA256"; return; }
                 if(u === EU && (await sha256(p)) === EH){
                   document.getElementById("gate").style.display = "none";
                   document.getElementById("app").style.display = "block";
