@@ -106,7 +106,7 @@ jobs:
           )
           new_started_count = len(new_started_today)
 
-          rows_new_start = [
+          rows_new_start = "".join(
               f"<tr><td>{html.escape(str(uid))}</td>"
               f"<td>{html.escape(str(u.get('name', '')))}</td>"
               f"<td>{html.escape(str(u.get('started_at', '')))}</td>"
@@ -114,9 +114,9 @@ jobs:
               f"<td>{fmt(u.get('total_deposit', 0))}</td>"
               f"<td>{html.escape(fmt_bank(u))}</td></tr>"
               for uid, u in new_started_today
-          ]
+          ) or '<tr><td colspan="6">Hôm nay chưa có ID mới /start</td></tr>'
 
-          rows_u = [
+          rows_u = "".join(
               f"<tr><td>{html.escape(str(uid))}</td>"
               f"<td>{html.escape(str(u.get('name', '')))}</td>"
               f"<td>{html.escape(str(u.get('started_at') or 'Có trong users'))}</td>"
@@ -131,16 +131,16 @@ jobs:
                   key=lambda kv: int((kv[1] or {}).get("balance", 0)),
                   reverse=True,
               )
-          ]
+          ) or '<tr><td colspan="9">Chưa có dữ liệu</td></tr>'
 
-          rows_c = [
+          rows_c = "".join(
               f"<tr><td>{html.escape(str(code))}</td>"
               f"<td>{fmt(g.get('amount', 0))}đ</td>"
               f"<td>{fmt(g.get('wager_req', 0))}</td>"
               f"<td>{html.escape(', '.join(map(str, g.get('used_by') or [])) or 'Chưa ai nhập')}</td></tr>"
               for code, g in reversed(list(codes.items()))
               if isinstance(g, dict)
-          ]
+          ) or '<tr><td colspan="4">Chưa có code</td></tr>'
 
           rows_tx = "".join(
               f"<tr><td>#{html.escape(str(h.get('session', '')))}</td>"
@@ -148,34 +148,34 @@ jobs:
               f"<td>{html.escape(str(h.get('total', '')))}</td>"
               f"<td>{html.escape(str(h.get('verdict', '')))} {html.escape(str(h.get('parity', '')))}</td></tr>"
               for h in tx_hist
-          )
+          ) or '<tr><td colspan="4">Chưa có phiên</td></tr>'
 
           expected_user = os.environ.get("ADMIN_WEB_USER", "")
           expected_hash = os.environ.get("ADMIN_WEB_PASS_SHA256", "").lower()
-          out_html = f"""<!doctype html>
+          tpl = """<!doctype html>
           <html lang="vi">
           <head>
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <meta name="robots" content="noindex,nofollow">
-            <title>Admin Report - {today}</title>
+            <title>Admin Report - __TODAY__</title>
             <style>
-              body{{font-family:system-ui,-apple-system,sans-serif;background:#0b1120;color:#e2e8f0;margin:0;padding:16px}}
-              .gate-card{{max-width:360px;margin:60px auto;background:#111827;border:1px solid #1f2937;border-radius:14px;padding:22px}}
-              .gate-card input{{width:100%;padding:10px 12px;margin:8px 0;border-radius:8px;border:1px solid #334155;background:#0f172a;color:#fff;box-sizing:border-box}}
-              .gate-card button{{width:100%;padding:10px;border:0;border-radius:8px;background:#2563eb;color:#fff;font-weight:700;cursor:pointer;margin-top:6px}}
-              .err{{color:#f87171;font-size:13px;margin-top:8px}}
-              .brand-hero{{margin:0 0 18px;padding:18px 20px;border-radius:16px;background:linear-gradient(135deg,rgba(15,23,42,.95),rgba(30,41,59,.9));border:1px solid rgba(255,255,255,.12);text-align:center;box-shadow:0 12px 32px rgba(0,0,0,.35)}}
-              .brand-rainbow{{font-size:clamp(30px,6vw,64px);font-weight:900;letter-spacing:1.5px;line-height:1.1;background:linear-gradient(90deg,#ff2a5f,#ff9a00,#ffe600,#00e676,#00b0ff,#7c4dff,#ff2a5f);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:rainbowFlow 5s linear infinite;filter:drop-shadow(0 4px 18px rgba(124,77,255,.35))}}
-              .brand-sub{{margin-top:6px;font-size:12px;color:#94a3b8;letter-spacing:2px;text-transform:uppercase}}
-              @keyframes rainbowFlow{{0%{{background-position:0% 50%}}100%{{background-position:300% 50%}}}}
-              .kpi-bar{{background:#111827;border:1px solid #1f2937;border-radius:12px;padding:12px 14px;margin-bottom:14px;line-height:1.7}}
-              .card{{background:#111827;border:1px solid #1f2937;border-radius:12px;padding:14px;margin-bottom:16px;overflow-x:auto}}
-              h3{{margin:0 0 10px;font-size:16px}}
-              table{{width:100%;border-collapse:collapse;font-size:13px}}
-              th,td{{border-bottom:1px solid #1f2937;padding:8px 10px;text-align:left;white-space:nowrap}}
-              th{{color:#94a3b8}}
-              #app{{display:none}}
+              body{font-family:system-ui,-apple-system,sans-serif;background:#0b1120;color:#e2e8f0;margin:0;padding:16px}
+              .gate-card{max-width:360px;margin:60px auto;background:#111827;border:1px solid #1f2937;border-radius:14px;padding:22px}
+              .gate-card input{width:100%;padding:10px 12px;margin:8px 0;border-radius:8px;border:1px solid #334155;background:#0f172a;color:#fff;box-sizing:border-box}
+              .gate-card button{width:100%;padding:10px;border:0;border-radius:8px;background:#2563eb;color:#fff;font-weight:700;cursor:pointer;margin-top:6px}
+              .err{color:#f87171;font-size:13px;margin-top:8px}
+              .brand-hero{margin:0 0 18px;padding:18px 20px;border-radius:16px;background:linear-gradient(135deg,rgba(15,23,42,.95),rgba(30,41,59,.9));border:1px solid rgba(255,255,255,.12);text-align:center;box-shadow:0 12px 32px rgba(0,0,0,.35)}
+              .brand-rainbow{font-size:clamp(30px,6vw,64px);font-weight:900;letter-spacing:1.5px;line-height:1.1;background:linear-gradient(90deg,#ff2a5f,#ff9a00,#ffe600,#00e676,#00b0ff,#7c4dff,#ff2a5f);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:rainbowFlow 5s linear infinite;filter:drop-shadow(0 4px 18px rgba(124,77,255,.35))}
+              .brand-sub{margin-top:6px;font-size:12px;color:#94a3b8;letter-spacing:2px;text-transform:uppercase}
+              @keyframes rainbowFlow{0%{background-position:0% 50%}100%{background-position:300% 50%}}
+              .kpi-bar{background:#111827;border:1px solid #1f2937;border-radius:12px;padding:12px 14px;margin-bottom:14px;line-height:1.7}
+              .card{background:#111827;border:1px solid #1f2937;border-radius:12px;padding:14px;margin-bottom:16px;overflow-x:auto}
+              h3{margin:0 0 10px;font-size:16px}
+              table{width:100%;border-collapse:collapse;font-size:13px}
+              th,td{border-bottom:1px solid #1f2937;padding:8px 10px;text-align:left;white-space:nowrap}
+              th{color:#94a3b8}
+              #app{display:none}
             </style>
           </head>
           <body>
@@ -194,26 +194,26 @@ jobs:
               </div>
 
               <div class="kpi-bar">
-                Ngày <b>{today}</b> |
-                Mới /start hôm nay: <b>{new_started_count}</b> |
-                Tổng ID đã /start: <b>{started_count}</b> |
-                Nạp duyệt hôm nay: <b>{fmt(dep_today)}đ</b> |
-                Rút duyệt hôm nay: <b>{fmt(wd_today)}đ</b>
+                Ngày <b>__TODAY__</b> |
+                Mới /start hôm nay: <b>__NEW_START_COUNT__</b> |
+                Tổng ID đã /start: <b>__START_COUNT__</b> |
+                Nạp duyệt hôm nay: <b>__DEP_TODAY__đ</b> |
+                Rút duyệt hôm nay: <b>__WD_TODAY__đ</b>
               </div>
 
               <div class="card">
-                <h3>Danh sách ID mới /start hôm nay ({new_started_count})</h3>
+                <h3>Danh sách ID mới /start hôm nay (__NEW_START_COUNT__)</h3>
                 <table>
                   <tr><th>ID</th><th>Tên</th><th>Thời điểm /start</th><th>Số dư</th><th>Tổng nạp</th><th>STK</th></tr>
-                  {''.join(rows_new_start) or '<tr><td colspan="6">Hôm nay chưa có ID mới /start</td></tr>'}
+                  __ROWS_NEW_START__
                 </table>
               </div>
 
               <div class="card">
-                <h3>Tài khoản đã /start, STK &amp; Cược / Thắng-Thua ({started_count})</h3>
+                <h3>Tài khoản đã /start, STK &amp; Cược / Thắng-Thua (__START_COUNT__)</h3>
                 <table>
                   <tr><th>ID</th><th>Tên</th><th>Lần /start</th><th>Số dư</th><th>Tổng nạp</th><th>Tổng rút</th><th>Cược hôm nay</th><th>W/L</th><th>STK</th></tr>
-                  {''.join(rows_u) or '<tr><td colspan="9">Chưa có dữ liệu</td></tr>'}
+                  __ROWS_U__
                 </table>
               </div>
 
@@ -221,7 +221,7 @@ jobs:
                 <h3>Lịch sử nhập Giftcode</h3>
                 <table>
                   <tr><th>Mã</th><th>Giá trị</th><th>Vòng cược</th><th>UID đã nhập</th></tr>
-                  {''.join(rows_c) or '<tr><td colspan="4">Chưa có code</td></tr>'}
+                  __ROWS_C__
                 </table>
               </div>
 
@@ -229,32 +229,46 @@ jobs:
                 <h3>Lịch sử phiên Tài Xỉu gần nhất</h3>
                 <table>
                   <tr><th>Phiên</th><th>XX</th><th>Tổng</th><th>KQ</th></tr>
-                  {''.join(rows_tx or '<tr><td colspan="4">Chưa có phiên</td></tr>'}
+                  __ROWS_TX__
                 </table>
               </div>
             </div>
 
             <script>
-              const EU = {json.dumps(expected_user)}, EH = {json.dumps(expected_hash)};
-              async function sha256(s){{
+              const EU = __EU__, EH = __EH__;
+              async function sha256(s){
                 const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
                 return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
-              }}
-              async function login(){{
+              }
+              async function login(){
                 const u = document.getElementById("u").value.trim();
                 const p = document.getElementById("p").value;
                 const err = document.getElementById("err");
-                if(!EU || !EH){{ err.innerText = "Chưa cấu hình Secrets ADMIN_WEB_USER / ADMIN_WEB_PASS_SHA256"; return; }}
-                if(u === EU && (await sha256(p)) === EH){{
+                if(!EU || !EH){ err.innerText = "Chưa cấu hình Secrets ADMIN_WEB_USER / ADMIN_WEB_PASS_SHA256"; return; }
+                if(u === EU && (await sha256(p)) === EH){
                   document.getElementById("gate").style.display = "none";
                   document.getElementById("app").style.display = "block";
-                }}else{{
+                }else{
                   err.innerText = "Sai tài khoản hoặc mật khẩu.";
-                }}
-              }}
+                }
+              }
             </script>
           </body>
           </html>"""
+
+          out_html = (
+              tpl.replace("__TODAY__", today)
+              .replace("__NEW_START_COUNT__", str(new_started_count))
+              .replace("__START_COUNT__", str(started_count))
+              .replace("__DEP_TODAY__", fmt(dep_today))
+              .replace("__WD_TODAY__", fmt(wd_today))
+              .replace("__ROWS_NEW_START__", rows_new_start)
+              .replace("__ROWS_U__", rows_u)
+              .replace("__ROWS_C__", rows_c)
+              .replace("__ROWS_TX__", rows_tx)
+              .replace("__EU__", json.dumps(expected_user))
+              .replace("__EH__", json.dumps(expected_hash))
+          )
 
           os.makedirs("report_out", exist_ok=True)
           with open("report_out/index.html", "w", encoding="utf-8") as f:
