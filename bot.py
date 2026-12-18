@@ -21,7 +21,7 @@ SUPPORT_LINK = "https://t.me/chatmu88"
 REF_BOT_USERNAME = "mu88game_bot"
 TX_BRAND_HEADER = "Mu88 - Săn Game"
 
-NEWBIE_MAX_BET = 10_000
+NEWBIE_MAX_BET = 30_000
 NEWBIE_EXIT_DEPOSIT = 50_000
 MIN_WITHDRAW = 100_000
 MAX_WITHDRAW = 50_000_000
@@ -541,6 +541,8 @@ def handle_mua_code(data: dict, chat_id, uid: str, user: dict, args: list[str]) 
     codes[code_str] = {
         "code": code_str,
         "amount": price,
+        "wager_req": 0,
+        "wager_mult": 0,
         "max_uses": 1,
         "used_by": [],
         "created_by": uid,
@@ -555,6 +557,27 @@ def handle_mua_code(data: dict, chat_id, uid: str, user: dict, args: list[str]) 
         f"• Số dư còn lại: <b>{_fmt_dot(user['balance'])}</b>\n\n"
         f"💡 Nhập bằng: <code>nhap code {code_str}</code> hoặc <code>/giftcode {code_str}</code>",
     )
+
+
+def _parse_wager_req_token(token: str, amount: int) -> tuple[int, str]:
+    raw = token.strip().lower().replace(" ", "")
+    if not raw or raw in ("0", "none", "off"):
+        return 0, "Không có"
+    if raw.endswith("x"):
+        num_str = raw[:-1].replace(",", ".")
+        try:
+            mult = float(num_str)
+            if mult > 0:
+                req = int(round(amount * mult))
+                label = f"x{int(mult) if mult.is_integer() else mult} ({_fmt_dot(req)})"
+                return req, label
+        except Exception:
+            pass
+    cleaned = raw.replace(".", "").replace(",", "")
+    if cleaned.isdigit() and int(cleaned) > 0:
+        req = int(cleaned)
+        return req, _fmt_dot(req)
+    return 0, "Không có"
 
 
 def handle_nhap_code(data: dict, chat_id, uid: str, user: dict, args: list[str]) -> None:
@@ -583,14 +606,19 @@ def handle_nhap_code(data: dict, chat_id, uid: str, user: dict, args: list[str])
         return
 
     reward = int(gc.get("amount", 0))
+    wager_req = int(gc.get("wager_req", 0))
     used_by.append(uid)
     user["balance"] = int(user.get("balance", 0)) + reward
+    if wager_req > 0:
+        user["withdraw_target"] = int(user.get("withdraw_target", 0)) + wager_req
     save_data(data)
+
+    wager_line = f"\n• Vòng cược cộng thêm: <b>{_fmt_dot(wager_req)}</b>" if wager_req > 0 else ""
     send_message(
         chat_id,
         f"🎉 <b>Nhập Giftcode thành công!</b>\n"
         f"• Mã: <code>{code_str}</code>\n"
-        f"• Nhận thưởng: +<b>{_fmt_vnd(reward)}</b>\n"
+        f"• Nhận thưởng: +<b>{_fmt_vnd(reward)}</b>{wager_line}\n"
         f"• Số dư hiện tại: <b>{_fmt_dot(user['balance'])}</b>",
     )
     notify_group_giftcode_success(uid, code_str, reward)
@@ -600,21 +628,31 @@ def handle_tao_code(data: dict, chat_id, user_obj: dict, args: list[str]) -> Non
     if not is_admin(user_obj):
         return
     if len(args) < 2:
-        send_message(chat_id, "❌ Cú pháp: <code>/taocode [mã] [tiền] [số_lượt=1]</code>")
+        send_message(
+            chat_id,
+            "❌ Cú pháp: <code>/taocode [mã] [tiền] [số_lượt=1] [vòng_cược=0]</code>\n"
+            "Ví dụ: <code>/taocode VIP50 50000 10 3x</code> hoặc <code>/taocode VIP50 50000 10 150000</code>",
+        )
         return
     code_str = args[0].strip().upper()
     raw_amt = args[1].replace(".", "").replace(",", "").strip()
     if not raw_amt.isdigit() or int(raw_amt) <= 0:
         send_message(chat_id, "❌ Số tiền giftcode không hợp lệ.")
         return
+    amt = int(raw_amt)
     max_uses = 1
     if len(args) >= 3 and args[2].strip().isdigit() and int(args[2].strip()) > 0:
         max_uses = int(args[2].strip())
 
+    wager_req, wager_label = (0, "Không có")
+    if len(args) >= 4:
+        wager_req, wager_label = _parse_wager_req_token(args[3], amt)
+
     codes = data.setdefault("giftcodes", {})
     codes[code_str] = {
         "code": code_str,
-        "amount": int(raw_amt),
+        "amount": amt,
+        "wager_req": wager_req,
         "max_uses": max_uses,
         "used_by": [],
         "created_by": str(user_obj.get("id", "")),
@@ -625,8 +663,9 @@ def handle_tao_code(data: dict, chat_id, user_obj: dict, args: list[str]) -> Non
         chat_id,
         f"✅ <b>Đã tạo Giftcode thành công!</b>\n"
         f"• Mã: <code>{code_str}</code>\n"
-        f"• Giá trị: <b>{_fmt_vnd(int(raw_amt))}</b>\n"
-        f"• Số lượt: <b>{max_uses}</b>",
+        f"• Giá trị: <b>{_fmt_vnd(amt)}</b>\n"
+        f"• Số lượt: <b>{max_uses}</b>\n"
+        f"• Vòng cược: <b>{wager_label}</b>",
     )
 def handle_ket_sat(data: dict, chat_id, uid: str, user: dict, mode: str, args: list[str]) -> None:
     ensure_user_fields(user)
@@ -823,6 +862,7 @@ def send_help(chat_id) -> None:
         "<b>🎟 GIFTCODE &amp; TÂN THỦ</b>\n"
         "• <code>mua code [tiền]</code> / <code>/muacode [tiền]</code>\n"
         "• <code>nhap code [mã]</code> / <code>/giftcode [mã]</code>\n"
+        "• <code>/taocode [mã] [tiền] [lượt] [vòng_cược]</code>\n"
         f"• <code>/tanthu</code> hoặc <code>tan thu</code> — Nhận quà tân thủ {_fmt_dot(NEWBIE_FREE_AMOUNT)}\n\n"
         "<b>🎮 MINI-GAME &amp; PHÒNG SOLO</b>\n"
         "• <code>XXC/XXL/XXT [tiền]</code> — Xúc xắc nhanh\n"
@@ -1274,8 +1314,8 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
         if len(args) < 2:
             send_message(
                 chat_id,
-                "❌ Cú pháp: <code>/taonhieucode [số_lượng] [tiền] [số_lượt=1]</code>\n"
-                "Ví dụ: <code>/taonhieucode 20 10000 1</code>",
+                "❌ Cú pháp: <code>/taonhieucode [số_lượng] [tiền] [số_lượt=1] [vòng_cược=0]</code>\n"
+                "Ví dụ: <code>/taonhieucode 20 10000 1 2x</code>",
             )
             return True
         if not args[0].strip().isdigit() or not (1 <= int(args[0].strip()) <= 100):
@@ -1291,6 +1331,10 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
         if len(args) >= 3 and args[2].strip().isdigit() and int(args[2].strip()) > 0:
             max_uses = int(args[2].strip())
 
+        wager_req, wager_label = (0, "Không có")
+        if len(args) >= 4:
+            wager_req, wager_label = _parse_wager_req_token(args[3], amt)
+
         created_list = []
         now_str = datetime.now(VN_TZ).strftime("%d/%m/%Y %H:%M:%S")
         for _ in range(count):
@@ -1301,6 +1345,7 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
             giftcodes[code_str] = {
                 "code": code_str,
                 "amount": amt,
+                "wager_req": wager_req,
                 "max_uses": max_uses,
                 "used_by": [],
                 "created_by": str(user_obj.get("id", "")),
@@ -1310,7 +1355,7 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
         save_data(data)
         header = (
             f"✅ <b>Đã tạo {count} Giftcode khác nhau thành công!</b>\n"
-            f"• Giá trị mỗi mã: <b>{_fmt_vnd(amt)}</b> | Số lượt/mã: <b>{max_uses}</b>\n\n"
+            f"• Giá trị mỗi mã: <b>{_fmt_vnd(amt)}</b> | Số lượt/mã: <b>{max_uses}</b> | Vòng cược: <b>{wager_label}</b>\n\n"
         )
         for i in range(0, len(created_list), 40):
             prefix = header if i == 0 else ""
@@ -1326,7 +1371,9 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
             used_cnt = len(info.get("used_by", []))
             max_u = int(info.get("max_uses", 1))
             amt = int(info.get("amount", 0))
-            lines.append(f"• <code>{c_code}</code>: <b>{_fmt_vnd(amt)}</b> ({used_cnt}/{max_u})")
+            w_req = int(info.get("wager_req", 0))
+            w_txt = f" | VC:{_fmt_dot(w_req)}" if w_req > 0 else ""
+            lines.append(f"• <code>{c_code}</code>: <b>{_fmt_vnd(amt)}</b> ({used_cnt}/{max_u}){w_txt}")
         send_message(chat_id, "🎟 <b>DANH SÁCH GIFTCODE (20 MÃ GẦN NHẤT)</b>\n" + "\n".join(lines))
         return True
 
@@ -1939,16 +1986,16 @@ def handle_tx_bet(data: dict, chat_id, uid: str, user: dict, text: str, chat_typ
         for b in tx.get("bets", [])
         if str(b.get("uid", "")) == str(uid)
     )
-    remain_cap = max(0, TX_MAX_BET - already_bet_session)
-    if already_bet_session >= TX_MAX_BET:
+    remain_cap = max(0, max_bet_limit - already_bet_session)
+    if already_bet_session >= max_bet_limit:
         send_message(
             chat_id,
-            "Bạn Đã Đặt Cược Tối Đa",
+            "Bạn Đã Đặt Tối Đa Phiên Này",
             reply_to_message_id=reply_to_msg_id if chat_type in ("group", "supergroup") else None,
         )
         return True
 
-    effective_max = min(max_bet_limit, remain_cap)
+    effective_max = remain_cap
     spec = None
 
     def _reject_bet(amt_val: int | None) -> bool:
@@ -1961,26 +2008,12 @@ def handle_tx_bet(data: dict, chat_id, uid: str, user: dict, text: str, chat_typ
                 reply_to_message_id=reply_to_msg_id if chat_type in ("group", "supergroup") else None,
             )
             return True
-        if already_bet_session + amt_val > TX_MAX_BET:
+        if already_bet_session + amt_val > max_bet_limit:
             send_message(
                 chat_id,
-                "Bạn Đã Đặt Cược Tối Đa",
+                "Bạn Đã Đặt Tối Đa Phiên Này",
                 reply_to_message_id=reply_to_msg_id if chat_type in ("group", "supergroup") else None,
             )
-            return True
-        if amt_val > max_bet_limit:
-            if user_is_tan_thu:
-                send_message(
-                    chat_id,
-                    f"❌ Tài khoản <b>Tân Thủ</b> chỉ được cược tối đa <b>{_fmt_dot(NEWBIE_MAX_BET)}</b>/bên. Nạp đủ <b>{_fmt_vnd(NEWBIE_EXIT_DEPOSIT)}</b> để thoát Tân Thủ!",
-                    reply_to_message_id=reply_to_msg_id if chat_type in ("group", "supergroup") else None,
-                )
-            else:
-                send_message(
-                    chat_id,
-                    "Bạn Đã Đặt Cược Tối Đa",
-                    reply_to_message_id=reply_to_msg_id if chat_type in ("group", "supergroup") else None,
-                )
             return True
         return False
 
