@@ -1674,50 +1674,26 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
             send_message(chat_id, "❌ Không tìm thấy đơn rút chờ duyệt.")
             return True
         target_user = users.get(str(wd.get("uid")))
-        def send_account_menu(chat_id, uid: str, user: dict) -> None:
-    ensure_user_fields(user)
-    sync_tan_thu_status(user)
-    now_str = datetime.now(VN_TZ).strftime("%d/%m/%Y")
-    cur_dep = int(user.get("total_deposit", 0))
-    if cur_dep < NEWBIE_EXIT_DEPOSIT:
-        remain_dep = max(0, NEWBIE_EXIT_DEPOSIT - cur_dep)
-        tan_thu_line = (
-            f"🌱 Trạng thái: <b>Tân Thủ</b> (cược max <b>{_fmt_dot(NEWBIE_MAX_BET)}</b>, nạp thêm <b>{_fmt_dot(remain_dep)}</b> để thoát)\n"
-            f"🔒 Quyền rút/cược thường: <b>Tân Thủ</b> (cần nạp đủ <b>{_fmt_vnd(NEWBIE_EXIT_DEPOSIT)}</b>)"
-        )
-    else:
-        tan_thu_line = (
-            "🔓 Trạng thái: <b>Đã Mở Khoá Tân Thủ</b> (cược tối đa <b>3.000.000</b>, rút tối đa <b>50.000.000</b>)"
-        )
-
-    text = (
-        f"✔️ ID: <code>{uid}</code>\n"
-        f"👑 Số dư: <b>{_fmt_dot(user.get('balance', 0))}</b>\n"
-        f"👑 Cấp VIP: <b>{user.get('vip_level', 'VIP 1 (Bạc)')}</b>\n"
-        f"{tan_thu_line}\n\n"
-        f"📈 <b>THỐNG KÊ</b>\n"
-        f"• Cược hôm nay: <b>{_fmt_dot(user.get('bet_today', 0))}</b>\n"
-        f"• Cược tuần này: <b>{_fmt_dot(user.get('bet_week', 0))}</b>\n"
-        f"• Tổng cược: <b>{_fmt_dot(user.get('total_bet', 0))}</b>\n"
-        f"• Tổng nạp: <b>{_fmt_dot(user.get('total_deposit', 0))}</b>\n"
-        f"• Tổng rút: <b>{_fmt_dot(user.get('total_withdraw', 0))}</b>\n\n"
-        f"🗓 <b>{now_str}</b>\n"
-        f"• Chuỗi thắng: <b>{int(user.get('win_streak', 0))}</b>\n"
-        f"• Chuỗi thua: <b>{int(user.get('lose_streak', 0))}</b>"
-    )
-    markup = {
-        "inline_keyboard": [
-            [{"text": "📈 LS nạp", "callback_data": "acc:ls_nap"}, {"text": "📉 LS rút", "callback_data": "acc:ls_rut"}],
-            [{"text": "🎮 LS chơi", "callback_data": "acc:ls_choi"}, {"text": "📊 Xem cầu", "callback_data": "acc:ls_tx"}],
-            [{"text": "🎁 Nhập giftcode", "callback_data": "acc:nhap_code"}, {"text": "🎟 Mua giftcode", "callback_data": "acc:mua_code"}],
-            [{"text": "🎀 Nhận thưởng", "callback_data": "acc:nhan_thuong"}, {"text": "💸 Chuyển tiền", "callback_data": "acc:chuyen_tien"}],
-            [{"text": "👑 VIP", "callback_data": "acc:vip"}, {"text": "🔥 Fan cứng +30k", "callback_data": "acc:fan_cung"}],
-            [{"text": "💎 Tích lũy nạp", "callback_data": "acc:tich_luy"}, {"text": "🔐 Két Sắt", "callback_data": "acc:ket_sat"}],
-            [{"text": "🎧 Hỗ trợ", "url": SUPPORT_LINK}],
-        ]
-    }
-    send_message_markup(chat_id, text, markup)
-
+                 amt = int(wd.get("amount", 0))
+        rec_amt = int(wd.get("receive", amt))
+        if cmd == "/duyetrut":
+            wd["status"] = "approved"
+            if isinstance(target_user, dict):
+                ensure_user_fields(target_user)
+                target_user["total_withdraw"] = int(target_user.get("total_withdraw", 0)) + amt
+                send_message(wd["uid"], f"✅ Đơn rút <code>{code}</code> đã duyệt!")
+            save_data(data)
+            send_message(chat_id, f"✅ Đã duyệt rút <code>{code}</code>.")
+            notify_group_withdraw_success(str(wd.get("uid", "")), rec_amt)
+        else:
+            wd["status"] = "rejected"
+            if isinstance(target_user, dict):
+                ensure_user_fields(target_user)
+                target_user["balance"] = int(target_user.get("balance", 0)) + amt
+                send_message(wd["uid"], f"🚫 Đơn rút <code>{code}</code> bị từ chối, hoàn <b>{_fmt_dot(amt)}</b>.")
+            save_data(data)
+            send_message(chat_id, f"🚫 Đã từ chối rút <code>{code}</code>.")
+        return True
 
 def send_top_menu(data: dict, chat_id, uid: str, user: dict) -> None:
     ensure_user_fields(user)
