@@ -9,6 +9,9 @@ concurrency:
   group: bot-tick-lock
   cancel-in-progress: false
 
+permissions:
+  contents: write
+
 jobs:
   tick:
     runs-on: ubuntu-latest
