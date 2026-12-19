@@ -8,7 +8,7 @@
   "last_backup_ts": 0,
   "daily_payout_meta": {},
   "tx": {
-    "session": 228084,
+    "session": 228085,
     "bets": [],
     "history": [
       {
@@ -43,17 +43,34 @@
         "total": 13,
         "verdict": "TÀI",
         "parity": "LẺ"
+      },
+      {
+        "session": 228084,
+        "dice": [
+          1,
+          6,
+          1
+        ],
+        "total": 8,
+        "verdict": "XỈU",
+        "parity": "CHẴN"
       }
     ],
     "pot": 500000,
     "phase": "betting",
-    "round_start_ts": 1797669832,
-    "cai_end_ts": 1797669827,
+    "round_start_ts": 1797691509,
+    "cai_end_ts": 1797691495,
     "cai": null,
     "lucky_number": null,
     "lucky_reward": 0,
     "lucky_claimed_by": [],
     "rig_mode": null,
     "announced_marks": []
+  },
+  "deposit_bank": {
+    "bin": "970423",
+    "bank_name": "TPB",
+    "account": "10006353242",
+    "holder": "LUC TUAN HUNG"
   }
 }
