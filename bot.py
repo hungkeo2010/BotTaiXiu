@@ -3016,17 +3016,23 @@ def handle_message(msg: dict, data: dict) -> None:
 
 def _poll_once(data: dict, poll_timeout: int = 25, http_timeout: int = 35) -> bool:
     changed = False
-    offset = int(data.get("last_update_id", 0)) + 1
+    try:
+        last_uid = int(data.get("last_update_id", 0))
+    except Exception:
+        last_uid = 0
+    offset = last_uid + 1
     try:
         r = requests.get(
             f"{BASE_URL}/getUpdates",
-            params={"offset": offset, "timeout": poll_timeout},
+            params={"offset": offset, "timeout": poll_timeout, "allowed_updates": json.dumps(["message", "callback_query"])},
             timeout=http_timeout,
         )
         if not r.ok:
+            print("POLL_HTTP_ERR:", r.status_code, r.text[:200])
             return False
         updates = r.json().get("result", [])
-    except Exception:
+    except Exception as e:
+        print("POLL_ERR:", repr(e))
         return False
 
     for upd in updates:
@@ -3034,12 +3040,15 @@ def _poll_once(data: dict, poll_timeout: int = 25, http_timeout: int = 35) -> bo
         if upd_id >= offset:
             data["last_update_id"] = upd_id
             changed = True
-        if "message" in upd:
-            handle_message(upd["message"], data)
-            changed = True
-        elif "callback_query" in upd:
-            handle_callback(upd["callback_query"], data)
-            changed = True
+        try:
+            if "message" in upd:
+                handle_message(upd["message"], data)
+                changed = True
+            elif "callback_query" in upd:
+                handle_callback(upd["callback_query"], data)
+                changed = True
+        except Exception as e:
+            print("UPD_ERR:", upd_id, repr(e))
 
     return changed
 
@@ -3050,8 +3059,6 @@ def run_once_poll() -> None:
     _poll_once(data, poll_timeout=10, http_timeout=20)
     tick_tx_scheduler(data)
     save_data(data)
-
-
 def run_forever() -> None:
     data = load_data()
     last_save_ts = time.time()
@@ -3072,7 +3079,8 @@ def run_forever() -> None:
         except KeyboardInterrupt:
             save_data(data)
             break
-        except Exception:
+        except Exception as e:
+            print("LOOP_ERR:", repr(e))
             time.sleep(1.0)
 
 
@@ -3091,6 +3099,7 @@ def _start_web_server() -> None:
     port = int(os.environ.get("PORT", "10000"))
     server = HTTPServer(("0.0.0.0", port), _HealthHandler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
+
 
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "tick":
