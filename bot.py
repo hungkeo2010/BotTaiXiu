@@ -1747,42 +1747,37 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
           save_data(data)
           send_message(chat_id, f"🚫 Đã từ chối rút <code>{code}</code>.")
       return True
-    def send_top_menu(data: dict, chat_id, uid: str, user: dict) -> None:
+def send_top_menu(data: dict, chat_id, uid: str, user: dict) -> None:
     ensure_user_fields(user)
     now_str = datetime.now(VN_TZ).strftime("%d/%m/%Y")
     reward_lines = [f"{_rank_emoji(i)} Top {i + 1}: <b>{_fmt_dot(TOP_DAILY_REWARDS[i])}</b>" for i in range(10)]
-    
-        users_dict = data.get("users", {})
-        ranked = []
-        for u_id, u_info in users_dict.items():
+    users_dict = data.get("users", {})
+    ranked = []
+    for u_id, u_info in users_dict.items():
         if isinstance(u_info, dict):
             ensure_user_fields(u_info)
             ranked.append((str(u_id), int(u_info.get("bet_today", 0))))
-        ranked.sort(key=lambda x: x[1], reverse=True)
-
-        rank_lines = []
-        for i in range(10):
+    ranked.sort(key=lambda x: x[1], reverse=True)
+    rank_lines = []
+    for i in range(10):
         icon = _rank_emoji(i)
         if i < len(ranked) and ranked[i][1] > 0:
             u_id, b_val = ranked[i]
-            rank_lines.append(f"{icon} Top {i + 1}: <code>{_mask_uid(u_id)}</code> | <b>{_fmt_top_k(b_val)}</b>")
+            rank_lines.append(f"{icon} Top {i + 1}: <b>{_fmt_dot(b_val)}</b>")
         else:
-            rank_lines.append(f"{icon} Top {i + 1}: <code>*****00000</code> | <b>0 k</b>")
-
-        my_bet = int(user.get("bet_today", 0))
-        if my_bet > 0:
-        pos = next((idx + 1 for idx, (u_id, _) in enumerate(ranked) if u_id == str(uid)), len(ranked) + 1)
-        my_rank = f"Top {pos}"
-        else:
+            rank_lines.append(f"{icon} Top {i + 1}: <i>Chưa có</i>")
+    my_bet = int(user.get("bet_today", 0))
+    if my_bet > 0:
+        pos = next((idx + 1 for idx, (u_id, _) in enumerate(ranked) if u_id == str(uid)), None)
+        my_rank = f"Top {pos}" if pos else "Chưa xếp hạng"
+    else:
         my_rank = "Chưa có cược hôm nay"
-            
     send_message(
         chat_id,
         f"🔥 <b>TOP CƯỢC NGÀY {now_str}</b> 🔥\n\n"
         + "\n".join(rank_lines)
         + f"\n\n📌 Thứ hạng của bạn: <b>{my_rank}</b>",
     )
-
 
    def send_referral_menu(chat_id, uid: str, user: dict) -> None:
     ensure_user_fields(user)
