@@ -1674,7 +1674,7 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
             send_message(chat_id, "❌ Không tìm thấy đơn rút chờ duyệt.")
             return True
         target_user = users.get(str(wd.get("uid")))
-                 amt = int(wd.get("amount", 0))
+            amt = int(wd.get("amount", 0))
         rec_amt = int(wd.get("receive", amt))
         if cmd == "/duyetrut":
             wd["status"] = "approved"
