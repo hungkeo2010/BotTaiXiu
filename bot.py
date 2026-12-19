@@ -11,14 +11,14 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 import requests
 
-BOT_TOKEN = "9063036837:AAH8ACBYGgpUv--AfPGWcWUhBE_v2aLamc4"
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "9185495230:AAH35gLjLIRawiGcCDUmEYjt7Aj3l3_u8JU")
 ADMIN_ID = "9218860164"
 GROUP_CHAT_ID = "-1006041498179"
 
 GROUP_LINK = "https://t.me/chatmu88"
 CODE_CHANNEL_LINK = "https://t.me/chatmu88"
 SUPPORT_LINK = "https://t.me/chatmu88"
-REF_BOT_USERNAME = "mu88game_bot"
+REF_BOT_USERNAME = "mu88room_bot"
 TX_BRAND_HEADER = "Mu88 - Săn Game"
 
 NEWBIE_MAX_BET = 30_000
@@ -214,7 +214,7 @@ def notify_deposit_maintenance(chat_id) -> None:
 
 
 def send_message(chat_id, text: str, reply_to_message_id: int | None = None) -> dict | None:
-    if not BOT_TOKEN or BOT_TOKEN == "DAN_TOKEN_BOT_CUA_BAN_VAO_DAY":
+    if not BOT_TOKEN or BOT_TOKEN == "DAN_TOKEN_BOT_MOI_CUA_BAN_VAO_DAY":
         return None
     payload = {
         "chat_id": chat_id,
@@ -234,7 +234,7 @@ def send_message(chat_id, text: str, reply_to_message_id: int | None = None) -> 
 
 
 def pin_chat_message(chat_id, message_id: int | None) -> None:
-    if not BOT_TOKEN or BOT_TOKEN == "DAN_TOKEN_BOT_CUA_BAN_VAO_DAY" or not message_id:
+    if not BOT_TOKEN or BOT_TOKEN == "DAN_TOKEN_BOT_MOI_CUA_BAN_VAO_DAY" or not message_id:
         return
     try:
         requests.post(
@@ -251,7 +251,7 @@ def pin_chat_message(chat_id, message_id: int | None) -> None:
 
 
 def edit_message_text(chat_id, message_id, text: str) -> None:
-    if not BOT_TOKEN or BOT_TOKEN == "DAN_TOKEN_BOT_CUA_BAN_VAO_DAY" or not message_id:
+    if not BOT_TOKEN or BOT_TOKEN == "DAN_TOKEN_BOT_MOI_CUA_BAN_VAO_DAY" or not message_id:
         return
     try:
         requests.post(
@@ -270,7 +270,7 @@ def edit_message_text(chat_id, message_id, text: str) -> None:
 
 
 def send_message_markup(chat_id, text: str, reply_markup: dict) -> dict | None:
-    if not BOT_TOKEN or BOT_TOKEN == "DAN_TOKEN_BOT_CUA_BAN_VAO_DAY":
+    if not BOT_TOKEN or BOT_TOKEN == "DAN_TOKEN_BOT_MOI_CUA_BAN_VAO_DAY":
         return None
     try:
         r = requests.post(
@@ -289,7 +289,7 @@ def send_message_markup(chat_id, text: str, reply_markup: dict) -> dict | None:
 
 
 def answer_callback(callback_id: str | None, text: str = "") -> None:
-    if not callback_id or not BOT_TOKEN or BOT_TOKEN == "DAN_TOKEN_BOT_CUA_BAN_VAO_DAY":
+    if not callback_id or not BOT_TOKEN or BOT_TOKEN == "DAN_TOKEN_BOT_MOI_CUA_BAN_VAO_DAY":
         return
     try:
         requests.post(
@@ -302,7 +302,7 @@ def answer_callback(callback_id: str | None, text: str = "") -> None:
 
 
 def send_dice_value(chat_id, emoji: str = "🎲") -> int:
-    if BOT_TOKEN and BOT_TOKEN != "DAN_TOKEN_BOT_CUA_BAN_VAO_DAY":
+    if BOT_TOKEN and BOT_TOKEN != "DAN_TOKEN_BOT_MOI_CUA_BAN_VAO_DAY":
         try:
             r = requests.post(f"{BASE_URL}/sendDice", json={"chat_id": chat_id, "emoji": emoji}, timeout=15)
             if r.ok:
@@ -315,7 +315,7 @@ def send_dice_value(chat_id, emoji: str = "🎲") -> int:
 
 
 def set_group_chat_locked(chat_id, locked: bool) -> None:
-    if not BOT_TOKEN or BOT_TOKEN == "DAN_TOKEN_BOT_CUA_BAN_VAO_DAY":
+    if not BOT_TOKEN or BOT_TOKEN == "DAN_TOKEN_BOT_MOI_CUA_BAN_VAO_DAY":
         return
     perms = {
         "can_send_messages": not locked,
@@ -1456,6 +1456,7 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
         else:
             send_message(chat_id, f"❌ Không tìm thấy giftcode <code>{c_code}</code>.")
         return True
+
     if cmd in ("/cong", "/tru", "/setbalance"):
         if len(args) < 2:
             send_message(chat_id, f"❌ Cú pháp: <code>{cmd} [user_id] [số_tiền]</code>")
@@ -1673,29 +1674,7 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
             send_message(chat_id, "❌ Không tìm thấy đơn rút chờ duyệt.")
             return True
         target_user = users.get(str(wd.get("uid")))
-        amt = int(wd.get("amount", 0))
-        rec_amt = int(wd.get("receive", amt))
-        if cmd == "/duyetrut":
-            wd["status"] = "approved"
-            if isinstance(target_user, dict):
-                ensure_user_fields(target_user)
-                target_user["total_withdraw"] = int(target_user.get("total_withdraw", 0)) + amt
-                send_message(wd["uid"], f"✅ Đơn rút <code>{code}</code> đã duyệt!")
-            save_data(data)
-            send_message(chat_id, f"✅ Đã duyệt rút <code>{code}</code>.")
-            notify_group_withdraw_success(str(wd.get("uid", "")), rec_amt)
-        else:
-            wd["status"] = "rejected"
-            if isinstance(target_user, dict):
-                ensure_user_fields(target_user)
-                target_user["balance"] = int(target_user.get("balance", 0)) + amt
-                send_message(wd["uid"], f"🚫 Đơn rút <code>{code}</code> bị từ chối, hoàn <b>{_fmt_dot(amt)}</b>.")
-            save_data(data)
-            send_message(chat_id, f"🚫 Đã từ chối rút <code>{code}</code>.")
-        return True
-
-    return False
-def send_account_menu(chat_id, uid: str, user: dict) -> None:
+        def send_account_menu(chat_id, uid: str, user: dict) -> None:
     ensure_user_fields(user)
     sync_tan_thu_status(user)
     now_str = datetime.now(VN_TZ).strftime("%d/%m/%Y")
