@@ -1720,33 +1720,14 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
             save_data(data)
             send_message(chat_id, f"🚫 Đã từ chối nạp <code>{code}</code>.")
         return True
-        if cmd in ("/duyetrut", "/tuchoirut"):
-            wd = data.setdefault("withdraws", {}).get(code)
-            if not wd or wd.get("status") != "pending":
-                send_message(chat_id, "❌ Không tìm thấy đơn rút chờ duyệt.")
-                return True
-            target_user = users.get(str(wd.get("uid")))
-            amt = int(wd.get("amount", 0))
-            rec_amt = int(wd.get("receive", amt))
-            if cmd == "/duyetrut":
-            wd["status"] = "approved"
-                if isinstance(target_user, dict):
-              ensure_user_fields(target_user)
-              target_user["total_withdraw"] = int(target_user.get("total_withdraw", 0)) + amt
-              send_message(wd["uid"], f"✅ Đơn rút <code>{code}</code> đã duyệt!")
-          save_data(data)
-          send_message(chat_id, f"✅ Đã duyệt rút <code>{code}</code>.")
-          notify_group_withdraw_success(str(wd.get("uid", "")), rec_amt)
-          else:
-          wd["status"] = "rejected"
-          if isinstance(target_user, dict):
-              ensure_user_fields(target_user)
-              target_user["balance"] = int(target_user.get("balance", 0)) + amt
-              send_message(wd["uid"], f"🚫 Đơn rút <code>{code}</code> bị từ chối, hoàn <b>{_fmt_dot(amt)}</b>.")
-          save_data(data)
-          send_message(chat_id, f"🚫 Đã từ chối rút <code>{code}</code>.")
-      return True
-def send_top_menu(data: dict, chat_id, uid: str, user: dict) -> None:
+
+    if cmd in ("/duyetrut", "/tuchoirut"):
+        wd = data.setdefault("withdraws", {}).get(code)
+        if not wd or wd.get("status") != "pending":
+            send_message(chat_id, "❌ Không tìm thấy đơn rút chờ duyệt.")
+            return True
+        target_user = users.get(str(wd.get("uid")))
+        def send_top_menu(data: dict, chat_id, uid: str, user: dict) -> None:
     ensure_user_fields(user)
     now_str = datetime.now(VN_TZ).strftime("%d/%m/%Y")
     reward_lines = [f"{_rank_emoji(i)} Top {i + 1}: <b>{_fmt_dot(TOP_DAILY_REWARDS[i])}</b>" for i in range(10)]
@@ -1778,7 +1759,8 @@ def send_top_menu(data: dict, chat_id, uid: str, user: dict) -> None:
         + f"\n\n📌 Thứ hạng của bạn: <b>{my_rank}</b>",
     )
 
-   def send_referral_menu(chat_id, uid: str, user: dict) -> None:
+
+def send_referral_menu(chat_id, uid: str, user: dict) -> None:
     ensure_user_fields(user)
     invite_link = f"https://t.me/{REF_BOT_USERNAME}?start={uid}"
     share_msg = urllib.parse.quote(f"Tham gia @{REF_BOT_USERNAME} cùng mình: {invite_link}")
@@ -3059,6 +3041,8 @@ def run_once_poll() -> None:
     _poll_once(data, poll_timeout=10, http_timeout=20)
     tick_tx_scheduler(data)
     save_data(data)
+
+
 def run_forever() -> None:
     data = load_data()
     last_save_ts = time.time()
