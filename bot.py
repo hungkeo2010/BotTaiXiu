@@ -224,6 +224,23 @@ def send_message(chat_id, text: str, reply_to_message_id: int | None = None) -> 
     return None
 
 
+def pin_chat_message(chat_id, message_id: int | None) -> None:
+    if not BOT_TOKEN or BOT_TOKEN == "DAN_TOKEN_BOT_CUA_BAN_VAO_DAY" or not message_id:
+        return
+    try:
+        requests.post(
+            f"{BASE_URL}/pinChatMessage",
+            json={
+                "chat_id": chat_id,
+                "message_id": int(message_id),
+                "disable_notification": False,
+            },
+            timeout=15,
+        )
+    except Exception:
+        pass
+
+
 def edit_message_text(chat_id, message_id, text: str) -> None:
     if not BOT_TOKEN or BOT_TOKEN == "DAN_TOKEN_BOT_CUA_BAN_VAO_DAY" or not message_id:
         return
@@ -873,6 +890,7 @@ def send_help(chat_id) -> None:
         "• <code>/kbb [tiền]</code> | <code>solokbb [tiền]</code> | <code>/solokbb [mã]</code>\n"
         "• <code>/lo</code>, <code>/de</code>, <code>/xienhai</code>, <code>/xienba</code>, <code>/xienbon</code>\n\n"
         "<b>💰 TÀI KHOẢN &amp; KHÁC</b>\n"
+        "• <code>/sd</code> — Xem số dư ví\n"
         "• <code>/nap [tiền]</code> (+4% KM) | <code>/rut [tiền]</code> hoặc <code>/rut all</code>\n"
         "• <code>/chuyen [id] [tiền]</code> | <code>/ketgui [tiền]</code> | <code>/ketrut [tiền]</code>\n"
         "• <code>/caidatbank [stk] [tên ngân hàng] [tên chủ tk]</code>\n"
@@ -1248,6 +1266,8 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
         "/mokhoatanthu", "/themtanthu",
         "/chinhxx", "/checkid",
         "/cong", "/tru", "/setbalance",
+        "/gostk", "/xoastk",
+        "/bomhu", "/conghu",
         "/tb", "/thongbao", "/tbrieng", "/pm",
         "/baotrinap",
     )
@@ -1305,6 +1325,46 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
 
     users = data.setdefault("users", {})
     giftcodes = data.setdefault("giftcodes", {})
+
+    if cmd in ("/bomhu", "/conghu"):
+        if not args:
+            tx = ensure_tx(data)
+            send_message(
+                chat_id,
+                f"🎰 Hũ hiện tại: <b>{_fmt_dot(int(tx.get('pot', 0)))}</b>\n"
+                f"• Cú pháp: <code>{cmd} [số_tiền]</code>",
+            )
+            return True
+        raw_amt = args[0].replace(".", "").replace(",", "").strip()
+        if not raw_amt.isdigit() or int(raw_amt) <= 0:
+            send_message(chat_id, "❌ Số tiền bơm hũ không hợp lệ.")
+            return True
+        add_pot = int(raw_amt)
+        tx = ensure_tx(data)
+        tx["pot"] = int(tx.get("pot", 0)) + add_pot
+        save_data(data)
+        send_message(
+            chat_id,
+            f"✅ Đã bơm <b>+{_fmt_dot(add_pot)}</b> vào hũ!\n"
+            f"🎰 Hũ hiện tại: <b>{_fmt_dot(tx['pot'])}</b>",
+        )
+        return True
+
+    if cmd in ("/gostk", "/xoastk"):
+        if not args:
+            send_message(chat_id, f"❌ Cú pháp: <code>{cmd} [user_id]</code>")
+            return True
+        target_id = args[0].strip()
+        target_user = users.get(target_id)
+        if not isinstance(target_user, dict):
+            send_message(chat_id, f"❌ Không tìm thấy người dùng có ID <code>{target_id}</code>.")
+            return True
+        ensure_user_fields(target_user)
+        target_user["bank"] = None
+        target_user["bank_locked"] = False
+        save_data(data)
+        send_message(chat_id, f"✅ Đã gỡ STK và mở khóa cài đặt lại ngân hàng cho ID <code>{target_id}</code>.")
+        return True
 
     if cmd == "/taocode":
         handle_tao_code(data, chat_id, user_obj, args)
@@ -1607,29 +1667,7 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
             send_message(chat_id, "❌ Không tìm thấy đơn rút chờ duyệt.")
             return True
         target_user = users.get(str(wd.get("uid")))
-        amt = int(wd.get("amount", 0))
-        rec_amt = int(wd.get("receive", amt))
-        if cmd == "/duyetrut":
-            wd["status"] = "approved"
-            if isinstance(target_user, dict):
-                ensure_user_fields(target_user)
-                target_user["total_withdraw"] = int(target_user.get("total_withdraw", 0)) + amt
-                send_message(wd["uid"], f"✅ Đơn rút <code>{code}</code> đã duyệt!")
-            save_data(data)
-            send_message(chat_id, f"✅ Đã duyệt rút <code>{code}</code>.")
-            notify_group_withdraw_success(str(wd.get("uid", "")), rec_amt)
-        else:
-            wd["status"] = "rejected"
-            if isinstance(target_user, dict):
-                ensure_user_fields(target_user)
-                target_user["balance"] = int(target_user.get("balance", 0)) + amt
-                send_message(wd["uid"], f"🚫 Đơn rút <code>{code}</code> bị từ chối, hoàn <b>{_fmt_dot(amt)}</b>.")
-            save_data(data)
-            send_message(chat_id, f"🚫 Đã từ chối rút <code>{code}</code>.")
-        return True
-
-    return False
-def _mask_uid(uid_str: str) -> str:
+        def _mask_uid(uid_str: str) -> str:
     s = str(uid_str).strip()
     return ("*" * len(s) + s) if len(s) <= 5 else ("*****" + s[5:])
 
@@ -2100,7 +2138,7 @@ def handle_tx_bet(data: dict, chat_id, uid: str, user: dict, text: str, chat_typ
     else:
         bot_msg = (
             f"✅ Đặt thành công — Phiên #{sess_id}\n\n"
-            "Ẩn Danh\n"
+            f"Ẩn Danh · <code>{_mask_uid(uid)}</code>\n"
             f"🎯 {side_name} · <b>{amt_fmt}</b>\n"
             f"💲 Tỷ lệ {rate_str} · Thắng <b>{win_fmt}</b>\n\n"
             f"📎 Mã：<code>{bet_code}</code>"
@@ -2246,7 +2284,7 @@ def settle_tx_and_open_cai(data: dict, chat_id) -> None:
                 bet_desc = win_bet_labels.get(r_uid, verdict)
                 rank_lines.append(f"{idx}. <code>{_mask_uid(r_uid)}</code> | {bet_desc} | +<b>{_fmt_dot(share)}</b>")
             tx["pot"] = max(0, jackpot_pool - actual_paid)
-            send_message(
+            pin_res = send_message(
                 chat_id,
                 f"🔥 <b>Nổ hũ Vàng {dice_code}</b> 🔥\n"
                 + "\n".join(rank_lines)
@@ -2254,11 +2292,13 @@ def settle_tx_and_open_cai(data: dict, chat_id) -> None:
                 f"🏆 Đã trả: <b>{_fmt_dot(actual_paid)}</b>\n"
                 f"💎 Số tiền trong hũ còn lại: <b>{_fmt_dot(tx['pot'])}</b>",
             )
+            if isinstance(pin_res, dict):
+                pin_chat_message(chat_id, pin_res.get("message_id"))
             jackpot_notice = (
                 f"\n\n💥🎰 <b>NỔ HŨ BÃO {dice_code}!</b> Đã chia 30% hũ (<b>{_fmt_dot(actual_paid)}</b>) cho <b>{len(winner_uids)}</b> người cược thắng."
             )
         else:
-            send_message(
+            pin_res = send_message(
                 chat_id,
                 f"🔥 <b>Nổ hũ Vàng {dice_code}</b> 🔥\n"
                 f"• Không có người cược thắng ở phiên này\n"
@@ -2266,6 +2306,8 @@ def settle_tx_and_open_cai(data: dict, chat_id) -> None:
                 f"🏆 Đã trả: <b>0</b>\n"
                 f"💎 Số tiền trong hũ còn lại: <b>{_fmt_dot(tx['pot'])}</b>",
             )
+            if isinstance(pin_res, dict):
+                pin_chat_message(chat_id, pin_res.get("message_id"))
             jackpot_notice = (
                 f"\n\n💥🎰 <b>NỔ HŨ BÃO {dice_code}!</b> Không có người cược thắng, giữ nguyên hũ <b>{_fmt_dot(tx['pot'])}</b>."
             )
@@ -2859,6 +2901,17 @@ def handle_message(msg: dict, data: dict) -> None:
         args = parts[1:]
 
         if handle_admin_commands(data, chat_id, user_obj, cmd, args):
+            return
+
+        if cmd == "/sd":
+            if chat_type in ("group", "supergroup"):
+                send_message(
+                    chat_id,
+                    f"👍 Ví Mu88：<b>{_fmt_dot(user.get('balance', 0))}</b>",
+                    reply_to_message_id=msg_id,
+                )
+            else:
+                send_message(chat_id, f"👍 Ví Mu88：<b>{_fmt_dot(user.get('balance', 0))}</b>")
             return
 
         if cmd == "/start":
