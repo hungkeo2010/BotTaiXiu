@@ -1720,16 +1720,15 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
             save_data(data)
             send_message(chat_id, f"🚫 Đã từ chối nạp <code>{code}</code>.")
         return True
-
-    if cmd in ("/duyetrut", "/tuchoirut"):
-        wd = data.setdefault("withdraws", {}).get(code)
-        if not wd or wd.get("status") != "pending":
-            send_message(chat_id, "❌ Không tìm thấy đơn rút chờ duyệt.")
-            return True
-              target_user = users.get(str(wd.get("uid")))
-              amt = int(wd.get("amount", 0))
-              rec_amt = int(wd.get("receive", amt))
-      if cmd == "/duyetrut":
+        if cmd in ("/duyetrut", "/tuchoirut"):
+            wd = data.setdefault("withdraws", {}).get(code)
+            if not wd or wd.get("status") != "pending":
+                send_message(chat_id, "❌ Không tìm thấy đơn rút chờ duyệt.")
+                return True
+            target_user = users.get(str(wd.get("uid")))
+            amt = int(wd.get("amount", 0))
+            rec_amt = int(wd.get("receive", amt))
+            if cmd == "/duyetrut":
               wd["status"] = "approved"
           if isinstance(target_user, dict):
               ensure_user_fields(target_user)
