@@ -1729,8 +1729,8 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
             amt = int(wd.get("amount", 0))
             rec_amt = int(wd.get("receive", amt))
             if cmd == "/duyetrut":
-              wd["status"] = "approved"
-          if isinstance(target_user, dict):
+            wd["status"] = "approved"
+                if isinstance(target_user, dict):
               ensure_user_fields(target_user)
               target_user["total_withdraw"] = int(target_user.get("total_withdraw", 0)) + amt
               send_message(wd["uid"], f"✅ Đơn rút <code>{code}</code> đã duyệt!")
