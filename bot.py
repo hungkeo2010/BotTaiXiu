@@ -1726,23 +1726,42 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
         if not wd or wd.get("status") != "pending":
             send_message(chat_id, "❌ Không tìm thấy đơn rút chờ duyệt.")
             return True
-        target_user = users.get(str(wd.get("uid")))
-        def send_top_menu(data: dict, chat_id, uid: str, user: dict) -> None:
+              target_user = users.get(str(wd.get("uid")))
+              amt = int(wd.get("amount", 0))
+              rec_amt = int(wd.get("receive", amt))
+      if cmd == "/duyetrut":
+              wd["status"] = "approved"
+          if isinstance(target_user, dict):
+              ensure_user_fields(target_user)
+              target_user["total_withdraw"] = int(target_user.get("total_withdraw", 0)) + amt
+              send_message(wd["uid"], f"✅ Đơn rút <code>{code}</code> đã duyệt!")
+          save_data(data)
+          send_message(chat_id, f"✅ Đã duyệt rút <code>{code}</code>.")
+          notify_group_withdraw_success(str(wd.get("uid", "")), rec_amt)
+          else:
+          wd["status"] = "rejected"
+          if isinstance(target_user, dict):
+              ensure_user_fields(target_user)
+              target_user["balance"] = int(target_user.get("balance", 0)) + amt
+              send_message(wd["uid"], f"🚫 Đơn rút <code>{code}</code> bị từ chối, hoàn <b>{_fmt_dot(amt)}</b>.")
+          save_data(data)
+          send_message(chat_id, f"🚫 Đã từ chối rút <code>{code}</code>.")
+      return True
+    def send_top_menu(data: dict, chat_id, uid: str, user: dict) -> None:
     ensure_user_fields(user)
     now_str = datetime.now(VN_TZ).strftime("%d/%m/%Y")
     reward_lines = [f"{_rank_emoji(i)} Top {i + 1}: <b>{_fmt_dot(TOP_DAILY_REWARDS[i])}</b>" for i in range(10)]
-    send_message(chat_id, "🔥 <b>TOP CƯỢC NGÀY</b> 🔥\n🕒 Trả thưởng lúc <b>00:00</b> mỗi ngày\n\n" + "\n".join(reward_lines))
-
-    users_dict = data.get("users", {})
-    ranked = []
-    for u_id, u_info in users_dict.items():
+    
+        users_dict = data.get("users", {})
+        ranked = []
+        for u_id, u_info in users_dict.items():
         if isinstance(u_info, dict):
             ensure_user_fields(u_info)
             ranked.append((str(u_id), int(u_info.get("bet_today", 0))))
-    ranked.sort(key=lambda x: x[1], reverse=True)
+        ranked.sort(key=lambda x: x[1], reverse=True)
 
-    rank_lines = []
-    for i in range(10):
+        rank_lines = []
+        for i in range(10):
         icon = _rank_emoji(i)
         if i < len(ranked) and ranked[i][1] > 0:
             u_id, b_val = ranked[i]
@@ -1750,13 +1769,13 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
         else:
             rank_lines.append(f"{icon} Top {i + 1}: <code>*****00000</code> | <b>0 k</b>")
 
-    my_bet = int(user.get("bet_today", 0))
-    if my_bet > 0:
+        my_bet = int(user.get("bet_today", 0))
+        if my_bet > 0:
         pos = next((idx + 1 for idx, (u_id, _) in enumerate(ranked) if u_id == str(uid)), len(ranked) + 1)
         my_rank = f"Top {pos}"
-    else:
+        else:
         my_rank = "Chưa có cược hôm nay"
-
+            
     send_message(
         chat_id,
         f"🔥 <b>TOP CƯỢC NGÀY {now_str}</b> 🔥\n\n"
@@ -1765,7 +1784,7 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
     )
 
 
-def send_referral_menu(chat_id, uid: str, user: dict) -> None:
+   def send_referral_menu(chat_id, uid: str, user: dict) -> None:
     ensure_user_fields(user)
     invite_link = f"https://t.me/{REF_BOT_USERNAME}?start={uid}"
     share_msg = urllib.parse.quote(f"Tham gia @{REF_BOT_USERNAME} cùng mình: {invite_link}")
