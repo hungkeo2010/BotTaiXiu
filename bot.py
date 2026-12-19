@@ -1456,7 +1456,6 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
         else:
             send_message(chat_id, f"❌ Không tìm thấy giftcode <code>{c_code}</code>.")
         return True
-
     if cmd in ("/cong", "/tru", "/setbalance"):
         if len(args) < 2:
             send_message(chat_id, f"❌ Cú pháp: <code>{cmd} [user_id] [số_tiền]</code>")
@@ -1674,7 +1673,29 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
             send_message(chat_id, "❌ Không tìm thấy đơn rút chờ duyệt.")
             return True
         target_user = users.get(str(wd.get("uid")))
-        def send_account_menu(chat_id, uid: str, user: dict) -> None:
+        amt = int(wd.get("amount", 0))
+        rec_amt = int(wd.get("receive", amt))
+        if cmd == "/duyetrut":
+            wd["status"] = "approved"
+            if isinstance(target_user, dict):
+                ensure_user_fields(target_user)
+                target_user["total_withdraw"] = int(target_user.get("total_withdraw", 0)) + amt
+                send_message(wd["uid"], f"✅ Đơn rút <code>{code}</code> đã duyệt!")
+            save_data(data)
+            send_message(chat_id, f"✅ Đã duyệt rút <code>{code}</code>.")
+            notify_group_withdraw_success(str(wd.get("uid", "")), rec_amt)
+        else:
+            wd["status"] = "rejected"
+            if isinstance(target_user, dict):
+                ensure_user_fields(target_user)
+                target_user["balance"] = int(target_user.get("balance", 0)) + amt
+                send_message(wd["uid"], f"🚫 Đơn rút <code>{code}</code> bị từ chối, hoàn <b>{_fmt_dot(amt)}</b>.")
+            save_data(data)
+            send_message(chat_id, f"🚫 Đã từ chối rút <code>{code}</code>.")
+        return True
+
+    return False
+def send_account_menu(chat_id, uid: str, user: dict) -> None:
     ensure_user_fields(user)
     sync_tan_thu_status(user)
     now_str = datetime.now(VN_TZ).strftime("%d/%m/%Y")
@@ -2828,8 +2849,6 @@ def handle_callback(cq: dict, data: dict) -> None:
             chat_id,
             f"🎲 <b>{TX_BRAND_HEADER}</b>\n📊 <b>Cầu 12 phiên gần nhất:</b>\n\n{_build_12_chart(hist)}",
         )
-
-
 def handle_message(msg: dict, data: dict) -> None:
     chat = msg.get("chat", {})
     chat_id = chat.get("id")
@@ -2992,4 +3011,91 @@ def handle_message(msg: dict, data: dict) -> None:
             start_new_tx_round(data, chat_id)
             return
 
-    handle_tx_bet(data, chat_id, uid, user, text, chat_type=chat_type, 
+    handle_tx_bet(data, chat_id, uid, user, text, chat_type=chat_type, reply_to_msg_id=msg_id)
+
+
+def _poll_once(data: dict, poll_timeout: int = 25, http_timeout: int = 35) -> bool:
+    changed = False
+    offset = int(data.get("last_update_id", 0)) + 1
+    try:
+        r = requests.get(
+            f"{BASE_URL}/getUpdates",
+            params={"offset": offset, "timeout": poll_timeout},
+            timeout=http_timeout,
+        )
+        if not r.ok:
+            return False
+        updates = r.json().get("result", [])
+    except Exception:
+        return False
+
+    for upd in updates:
+        upd_id = int(upd.get("update_id", 0))
+        if upd_id >= offset:
+            data["last_update_id"] = upd_id
+            changed = True
+        if "message" in upd:
+            handle_message(upd["message"], data)
+            changed = True
+        elif "callback_query" in upd:
+            handle_callback(upd["callback_query"], data)
+            changed = True
+
+    return changed
+
+
+def run_once_poll() -> None:
+    data = load_data()
+    tick_tx_scheduler(data)
+    _poll_once(data, poll_timeout=10, http_timeout=20)
+    tick_tx_scheduler(data)
+    save_data(data)
+
+
+def run_forever() -> None:
+    data = load_data()
+    last_save_ts = time.time()
+    save_interval_sec = 5.0
+
+    while True:
+        try:
+            tick_tx_scheduler(data)
+            had_updates = _poll_once(data, poll_timeout=20, http_timeout=30)
+
+            now = time.time()
+            if had_updates or (now - last_save_ts) >= save_interval_sec:
+                save_data(data)
+                last_save_ts = now
+
+            if not had_updates:
+                time.sleep(0.2)
+        except KeyboardInterrupt:
+            save_data(data)
+            break
+        except Exception:
+            time.sleep(1.0)
+
+
+class _HealthHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-type", "text/plain; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(b"OK")
+
+    def log_message(self, format, *args):
+        return
+
+
+def _start_web_server() -> None:
+    port = int(os.environ.get("PORT", "10000"))
+    server = HTTPServer(("0.0.0.0", port), _HealthHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+
+if __name__ == "__main__":
+    _start_web_server()
+    if len(sys.argv) > 1 and sys.argv[1] == "tick":
+        run_once_poll()
+    else:
+        run_forever()
