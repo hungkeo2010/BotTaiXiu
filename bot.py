@@ -828,6 +828,59 @@ def handle_chuyen_tien(data: dict, chat_id, uid: str, user: dict, args: list[str
         pass
 
 
+def send_account_menu(chat_id, uid: str, user: dict) -> None:
+    ensure_user_fields(user)
+    sync_tan_thu_status(user)
+    now_str = datetime.now(VN_TZ).strftime("%d/%m/%Y")
+    cur_dep = int(user.get("total_deposit", 0))
+    if is_tan_thu(user):
+        remain_dep = max(0, NEWBIE_EXIT_DEPOSIT - cur_dep)
+        tan_thu_line = (
+            f"🌱 Trạng thái: <b>Tân Thủ</b> (còn nạp {_fmt_dot(remain_dep)})\n"
+            f"🔒 Quyền rút/cược thường: <b>Tân Thủ</b>"
+        )
+    else:
+        tan_thu_line = "🔓 Trạng thái: <b>Đã Mở Khoá Tân Thủ</b>"
+
+    text = (
+        f"✔️ ID: <code>{uid}</code>\n"
+        f"💰 Số dư: <b>{_fmt_dot(user.get('balance', 0))}</b>\n"
+        f"🔐 Két sắt: <b>{_fmt_dot(user.get('safe_balance', 0))}</b>\n"
+        f"👑 Cấp VIP: <b>{user.get('vip_level', 'VIP 1 (Bạc)')}</b>\n"
+        f"{tan_thu_line}\n\n"
+        f"📈 <b>THỐNG KÊ</b>\n"
+        f"• Cược hôm nay: <b>{_fmt_dot(user.get('bet_today', 0))}</b>\n"
+        f"• Cược tuần này: <b>{_fmt_dot(user.get('bet_week', 0))}</b>\n"
+        f"• Tổng cược: <b>{_fmt_dot(user.get('total_bet', 0))}</b>\n"
+        f"• Tổng nạp: <b>{_fmt_dot(user.get('total_deposit', 0))}</b>\n"
+        f"• Tổng rút: <b>{_fmt_dot(user.get('total_withdraw', 0))}</b>\n"
+        f"📅 <b>{now_str}</b>\n"
+        f"• Chuỗi thắng: <b>{int(user.get('win_streak', 0))}</b>\n"
+        f"• Chuỗi thua: <b>{int(user.get('lose_streak', 0))}</b>"
+    )
+    markup = {
+        "inline_keyboard": [
+            [
+                {"text": "📈 LS nạp", "callback_data": "acc:ls_nap"},
+                {"text": "📉 LS rút", "callback_data": "acc:ls_rut"},
+            ],
+            [
+                {"text": "📊 Cầu TX", "callback_data": "acc:ls_choi"},
+                {"text": "🔐 Két sắt", "callback_data": "acc:ket_sat"},
+            ],
+            [
+                {"text": "🎁 Nhập code", "callback_data": "acc:nhap_code"},
+                {"text": "🎟 Mua code", "callback_data": "acc:mua_code"},
+            ],
+            [
+                {"text": "💸 Chuyển tiền", "callback_data": "acc:chuyen_tien"},
+                {"text": "👑 VIP", "callback_data": "acc:vip"},
+            ],
+        ]
+    }
+    send_message_markup(chat_id, text, markup)
+
+
 def send_start_menu(chat_id, uid: str, user: dict) -> None:
     ensure_user_fields(user)
     send_message(
@@ -1674,28 +1727,7 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
             send_message(chat_id, "❌ Không tìm thấy đơn rút chờ duyệt.")
             return True
         target_user = users.get(str(wd.get("uid")))
-amt = int(wd.get("amount", 0))
-        rec_amt = int(wd.get("receive", amt))
-        if cmd == "/duyetrut":
-            wd["status"] = "approved"
-            if isinstance(target_user, dict):
-                ensure_user_fields(target_user)
-                target_user["total_withdraw"] = int(target_user.get("total_withdraw", 0)) + amt
-                send_message(wd["uid"], f"✅ Đơn rút <code>{code}</code> đã duyệt!")
-            save_data(data)
-            send_message(chat_id, f"✅ Đã duyệt rút <code>{code}</code>.")
-            notify_group_withdraw_success(str(wd.get("uid", "")), rec_amt)
-        else:
-            wd["status"] = "rejected"
-            if isinstance(target_user, dict):
-                ensure_user_fields(target_user)
-                target_user["balance"] = int(target_user.get("balance", 0)) + amt
-                send_message(wd["uid"], f"🚫 Đơn rút <code>{code}</code> bị từ chối, hoàn <b>{_fmt_dot(amt)}</b>.")
-            save_data(data)
-            send_message(chat_id, f"🚫 Đã từ chối rút <code>{code}</code>.")
-        return True
-
-def send_top_menu(data: dict, chat_id, uid: str, user: dict) -> None:
+        def send_top_menu(data: dict, chat_id, uid: str, user: dict) -> None:
     ensure_user_fields(user)
     now_str = datetime.now(VN_TZ).strftime("%d/%m/%Y")
     reward_lines = [f"{_rank_emoji(i)} Top {i + 1}: <b>{_fmt_dot(TOP_DAILY_REWARDS[i])}</b>" for i in range(10)]
@@ -3061,4 +3093,4 @@ if __name__ == "__main__":
         run_once_poll()
     else:
         _start_web_server()
-        run_forever() 
+        run_forever()
