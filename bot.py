@@ -3092,10 +3092,9 @@ def _start_web_server() -> None:
     server = HTTPServer(("0.0.0.0", port), _HealthHandler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
-
 if __name__ == "__main__":
-    _start_web_server()
     if len(sys.argv) > 1 and sys.argv[1] == "tick":
         run_once_poll()
     else:
+        _start_web_server()
         run_forever()
