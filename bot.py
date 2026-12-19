@@ -1,7 +1,9 @@
+import glob
 import json
 import os
 import random
 import re
+import shutil
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -41,6 +43,10 @@ TRANSFER_MAX_AMOUNT = 1_000_000
 TRANSFER_FEE_RATE = 0.03
 
 DATA_FILE = "data.json"
+BACKUP_FILE = "data.backup.json"
+BACKUP_DIR = "backups"
+MAX_BACKUP_FILES = 15
+BACKUP_INTERVAL_SEC = 300
 VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 BASE_URL = f"https://api.telegram.org/bot{BOT_TOKEN}"
 
@@ -155,40 +161,136 @@ def _fmt_top_k(val: int) -> str:
     return _fmt_dot(val) + " k"
 
 
+def _fmt_vip_points(val: float) -> str:
+    s = f"{float(val):.2f}".replace(".", ",")
+    return s
+
+
+def _mask_bank_account(stk: str) -> str:
+    s = str(stk or "").strip()
+    if len(s) <= 6:
+        return s
+    return f"{s[:4]}••••{s[-2:]}"
+
+
+def _format_withdraw_bank_line(bank: dict | None) -> str:
+    if not isinstance(bank, dict):
+        return "Ngân hàng"
+    b_name = (bank.get("bank_name") or bank.get("bank_code") or "Ngân hàng").strip()
+    stk_masked = _mask_bank_account(bank.get("stk", ""))
+    return f"{b_name} · {stk_masked}" if stk_masked else b_name
+
+
 def _has_valid_group_chat() -> bool:
     return bool(GROUP_CHAT_ID and str(GROUP_CHAT_ID).strip() not in ("", "0", "DAN_ID_NHOM_VAO_DAY"))
 
 
-def load_data() -> dict:
-    if not os.path.exists(DATA_FILE):
-        return {
-            "users": {}, "deposits": {}, "withdraws": {}, "giftcodes": {},
-            "deposit_maintenance": False,
-            "tx": {
-                "session": 228081, "bets": [], "history": [], "pot": 500_000,
-                "phase": "idle", "round_start_ts": 0, "cai_end_ts": 0,
-                "cai": None, "lucky_number": None, "lucky_reward": 0, "lucky_claimed_by": [],
-                "rig_mode": None, "announced_marks": [],
-            },
-        }
-    with open(DATA_FILE, "r", encoding="utf-8") as f:
-        try:
-            d = json.load(f)
-            if isinstance(d, dict):
-                d.setdefault("giftcodes", {})
-                d.setdefault("deposit_maintenance", False)
-                return d
-        except Exception:
-            pass
+def _default_data() -> dict:
     return {
-        "users": {}, "deposits": {}, "withdraws": {}, "giftcodes": {},
-        "deposit_maintenance": False, "tx": {},
+        "users": {},
+        "deposits": {},
+        "withdraws": {},
+        "giftcodes": {},
+        "deposit_maintenance": False,
+        "last_update_id": 0,
+        "last_backup_ts": 0,
+        "tx": {
+            "session": 228081, "bets": [], "history": [], "pot": 500_000,
+            "phase": "idle", "round_start_ts": 0, "cai_end_ts": 0,
+            "cai": None, "lucky_number": None, "lucky_reward": 0, "lucky_claimed_by": [],
+            "rig_mode": None, "announced_marks": [],
+        },
     }
 
 
-def save_data(data: dict) -> None:
-    with open(DATA_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
+def _normalize_data(d: dict) -> dict:
+    d.setdefault("users", {})
+    d.setdefault("deposits", {})
+    d.setdefault("withdraws", {})
+    d.setdefault("giftcodes", {})
+    d.setdefault("deposit_maintenance", False)
+    d.setdefault("last_update_id", 0)
+    d.setdefault("last_backup_ts", 0)
+    d.setdefault("tx", {})
+    return d
+
+
+def _try_load_json_file(path: str) -> dict | None:
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            d = json.load(f)
+        if isinstance(d, dict):
+            return _normalize_data(d)
+    except Exception:
+        return None
+    return None
+
+
+def backup_data_snapshot(force: bool = False) -> None:
+    if not os.path.exists(DATA_FILE):
+        return
+    try:
+        os.makedirs(BACKUP_DIR, exist_ok=True)
+        now_ts = int(time.time())
+        latest_files = sorted(glob.glob(os.path.join(BACKUP_DIR, "data_*.json")))
+        last_ts = 0
+        if latest_files:
+            last_ts = int(os.path.getmtime(latest_files[-1]))
+        if not force and (now_ts - last_ts) < BACKUP_INTERVAL_SEC:
+            return
+        stamp = datetime.now(VN_TZ).strftime("%Y%m%d_%H%M%S")
+        snap_path = os.path.join(BACKUP_DIR, f"data_{stamp}.json")
+        shutil.copy2(DATA_FILE, snap_path)
+        shutil.copy2(DATA_FILE, BACKUP_FILE)
+
+        files = sorted(glob.glob(os.path.join(BACKUP_DIR, "data_*.json")))
+        if len(files) > MAX_BACKUP_FILES:
+            for old_path in files[:-MAX_BACKUP_FILES]:
+                try:
+                    os.remove(old_path)
+                except Exception:
+                    pass
+    except Exception as exc:
+        print(f"[backup] warn: {exc}", flush=True)
+
+
+def load_data() -> dict:
+    primary = _try_load_json_file(DATA_FILE)
+    if primary is not None:
+        return primary
+
+    backup = _try_load_json_file(BACKUP_FILE)
+    if backup is not None:
+        print("[data] Khôi phục từ data.backup.json", flush=True)
+        save_data(backup, do_backup=False)
+        return backup
+
+    snapshots = sorted(glob.glob(os.path.join(BACKUP_DIR, "data_*.json")))
+    for snap_path in reversed(snapshots):
+        snap = _try_load_json_file(snap_path)
+        if snap is not None:
+            print(f"[data] Khôi phục từ {snap_path}", flush=True)
+            save_data(snap, do_backup=False)
+            return snap
+
+    return _default_data()
+
+
+def save_data(data: dict, do_backup: bool = True) -> None:
+    normalized = _normalize_data(data)
+    tmp_path = f"{DATA_FILE}.tmp"
+    try:
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(normalized, f, ensure_ascii=False, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, DATA_FILE)
+        if do_backup:
+            backup_data_snapshot(force=False)
+    except Exception as exc:
+        print(f"[save_data] err: {exc}", flush=True)
 
 
 def is_deposit_maintenance(data: dict) -> bool:
@@ -219,8 +321,8 @@ def send_message(chat_id, text: str, reply_to_message_id: int | None = None) -> 
         r = requests.post(f"{BASE_URL}/sendMessage", json=payload, timeout=15)
         if r.ok:
             return r.json().get("result")
-    except Exception:
-        pass
+    except Exception as exc:
+        print(f"[sendMessage] err: {exc}", flush=True)
     return None
 
 
@@ -274,8 +376,8 @@ def send_message_markup(chat_id, text: str, reply_markup: dict) -> dict | None:
         )
         if r.ok:
             return r.json().get("result")
-    except Exception:
-        pass
+    except Exception as exc:
+        print(f"[sendMessageMarkup] err: {exc}", flush=True)
     return None
 
 
@@ -369,7 +471,7 @@ def ensure_user_fields(user: dict, user_obj: dict | None = None) -> dict:
     user.setdefault("username", "Người chơi")
     user.setdefault("balance", 0)
     user.setdefault("safe_balance", 0)
-    user.setdefault("vip_points", 0)
+    user.setdefault("vip_points", 0.0)
     user.setdefault("vip_level", "VIP 1 (Bạc)")
     user.setdefault("bet_today", 0)
     user.setdefault("bet_week", 0)
@@ -430,7 +532,7 @@ def record_wager(user: dict, amount: int) -> None:
     user["bet_week"] = int(user.get("bet_week", 0)) + amt
     user["total_bet"] = int(user.get("total_bet", 0)) + amt
     user["withdraw_wagered"] = int(user.get("withdraw_wagered", 0)) + amt
-    user["vip_points"] = int(user.get("vip_points", 0)) + max(1, amt // 10_000)
+    user["vip_points"] = round(float(user.get("vip_points", 0)) + max(0.01, amt / 10_000), 2)
 
 
 def apply_deposit_wager_req(user: dict, deposit_amount: int) -> bool:
@@ -845,7 +947,7 @@ def send_start_menu(chat_id, uid: str, user: dict) -> None:
     }
     send_message_markup(
         chat_id,
-        f"💰 Số dư hiện tại: <b>{_fmt_dot(user.get('balance', 0))}</b> | 👑 VIP: <b>{_fmt_dot(user.get('vip_points', 0))}</b>",
+        f"💰 Số dư hiện tại: <b>{_fmt_dot(user.get('balance', 0))}</b> | 👑 VIP: <b>{_fmt_vip_points(user.get('vip_points', 0))}</b>",
         reply_keyboard,
     )
 
@@ -964,6 +1066,45 @@ def notify_admin_withdraw(data: dict, wd: dict) -> None:
         ]
     }
     send_message_markup(int(ADMIN_ID), text, markup)
+
+
+def format_withdraw_request_msg(uid: str, balance_after: int, wd: dict) -> str:
+    amt = int(wd.get("amount", 0))
+    fee = int(wd.get("fee", 0))
+    receive = int(wd.get("receive", amt - fee))
+    bank_line = _format_withdraw_bank_line(wd.get("bank"))
+    code = wd.get("code", "")
+    return (
+        "🔄 <b>Đã gửi yêu cầu rút tiền</b>\n\n"
+        f"⚡️ ID：<code>{uid}</code>\n"
+        f"👍 Ví Mu88：<b>{_fmt_dot(balance_after)}</b>\n\n"
+        f"<b>{_fmt_dot(receive)}</b>\n"
+        "Dự kiến nhận được\n\n"
+        f"Số tiền rút：<b>{_fmt_dot(amt)}</b>\n"
+        f"Phí：<b>{_fmt_dot(fee)}</b>\n"
+        f"Tài khoản nhận：<b>{bank_line}</b>\n\n"
+        f"Mã đơn：<code>{code}</code>\n\n"
+        "Đang được xử lý, sau khi gửi không thể huỷ."
+    )
+
+
+def format_withdraw_approved_msg(uid: str, balance_now: int, wd: dict) -> str:
+    amt = int(wd.get("amount", 0))
+    fee = int(wd.get("fee", 0))
+    receive = int(wd.get("receive", amt - fee))
+    bank_line = _format_withdraw_bank_line(wd.get("bank"))
+    code = wd.get("code", "")
+    return (
+        "✅ <b>Rút tiền thành công</b>\n\n"
+        f"⚡️ ID：<code>{uid}</code>\n"
+        f"👍 Ví Mu88：<b>{_fmt_dot(balance_now)}</b>\n\n"
+        f"<b>{_fmt_dot(receive)}</b>\n"
+        "Đã chuyển vào tài khoản nhận\n\n"
+        f"Số tiền rút：<b>{_fmt_dot(amt)}</b>\n"
+        f"Phí：<b>{_fmt_dot(fee)}</b>\n"
+        f"Tài khoản nhận：<b>{bank_line}</b>\n\n"
+        f"Mã đơn：<code>{code}</code>"
+    )
 
 
 def create_deposit_order(data: dict, chat_id, user_obj: dict, amount: int) -> None:
@@ -1198,8 +1339,8 @@ def handle_rut(data: dict, chat_id, uid: str, user: dict, args: list[str]) -> No
 
     withdraws = data.setdefault("withdraws", {})
     while True:
-        suffix = "".join(random.choices("0123456789ABCDEF", k=7))
-        code = f"RUT{uid}{suffix}"[-13:]
+        suffix = "".join(random.choices("0123456789", k=9))
+        code = f"WD{datetime.now(VN_TZ).strftime('%y%m%d')}{suffix}"
         if code not in withdraws:
             break
 
@@ -1210,12 +1351,7 @@ def handle_rut(data: dict, chat_id, uid: str, user: dict, args: list[str]) -> No
     }
     save_data(data)
     notify_admin_withdraw(data, withdraws[code])
-    send_message(
-        chat_id,
-        f"✅ Đã tạo lệnh rút <code>{code}</code>\n"
-        f"• Tiền trừ: <b>{_fmt_dot(deduct)}</b> | Phí (1%): <b>{_fmt_dot(fee)}</b>\n"
-        f"• Thực nhận: <b>{_fmt_dot(receive)}</b> — <b>Chờ duyệt</b>",
-    )
+    send_message(chat_id, format_withdraw_request_msg(uid, int(user["balance"]), withdraws[code]))
 def handle_broadcast_admin(data: dict, chat_id, user_obj: dict, args: list[str]) -> None:
     if not is_admin(user_obj):
         return
@@ -1269,11 +1405,17 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
         "/gostk", "/xoastk",
         "/bomhu", "/conghu",
         "/tb", "/thongbao", "/tbrieng", "/pm",
-        "/baotrinap",
+        "/baotrinap", "/backup",
     )
     if cmd not in admin_cmds:
         return False
     if not is_admin(user_obj):
+        return True
+
+    if cmd == "/backup":
+        save_data(data, do_backup=False)
+        backup_data_snapshot(force=True)
+        send_message(chat_id, "✅ Đã sao lưu thủ công <code>data.json</code> và bản chụp mới nhất.")
         return True
 
     if cmd == "/baotrinap":
@@ -1662,12 +1804,7 @@ def handle_admin_commands(data: dict, chat_id, user_obj: dict, cmd: str, args: l
         return True
 
     if cmd in ("/duyetrut", "/tuchoirut"):
-        wd = data.setdefault("withdraws", {}).get(code)
-        if not wd or wd.get("status") != "pending":
-            send_message(chat_id, "❌ Không tìm thấy đơn rút chờ duyệt.")
-            return True
-        target_user = users.get(str(wd.get("uid")))
-        def _mask_uid(uid_str: str) -> str:
+        wd = data.setdefaudef _mask_uid(uid_str: str) -> str:
     s = str(uid_str).strip()
     return ("*" * len(s) + s) if len(s) <= 5 else ("*****" + s[5:])
 
@@ -2110,13 +2247,16 @@ def handle_tx_bet(data: dict, chat_id, uid: str, user: dict, text: str, chat_typ
 
     bet_code = "".join(random.choices("ABCDEFGHJKLMNPQRSTUVWXYZ0123456789", k=15))
     user["balance"] = bal - amt
+    vip_before = float(user.get("vip_points", 0.0))
     record_wager(user, amt)
+    vip_gain = round(float(user.get("vip_points", 0.0)) - vip_before, 2)
     tx["bets"].append({
         "code": bet_code,
         "uid": uid, "name": user.get("name", "Người chơi"),
         "type": spec["type"], "target": spec["target"],
         "hidden": spec["hidden"], "is_cl2": spec["is_cl2"],
         "amount": amt, "label": spec["label"],
+        "vip_gain": vip_gain,
     })
     save_data(data)
 
@@ -2200,6 +2340,8 @@ def settle_tx_and_open_cai(data: dict, chat_id) -> None:
         target = bet.get("target")
         is_cl2 = bool(bet.get("is_cl2", False))
         label = bet.get("label") or str(btype)
+        bet_code = bet.get("code") or "—"
+        vip_gain = float(bet.get("vip_gain", max(0.01, stake / 10_000)))
 
         won = False
         mult = 0.0
@@ -2237,15 +2379,16 @@ def settle_tx_and_open_cai(data: dict, chat_id) -> None:
             mult = float(D3_MULTIPLIERS.get(s_t, 0))
 
         summary = player_summaries.setdefault(
-            b_uid, {"stake": 0, "payout": 0, "items": []}
+            b_uid, {"stake": 0, "payout": 0, "vip_gain": 0.0, "entries": []}
         )
         summary["stake"] += stake
+        summary["vip_gain"] = round(float(summary["vip_gain"]) + vip_gain, 2)
 
         if won and mult > 0:
             payout = int(round(stake * mult))
             total_win += payout
             summary["payout"] += payout
-            summary["items"].append(f"✅ <b>{label}</b> ({_fmt_dot(stake)}) ➡️ +<b>{_fmt_dot(payout)}</b>")
+            summary["entries"].append((bet_code, f"{label}　{_fmt_dot(stake)}", f"Thắng Trả thưởng {_fmt_dot(payout)}"))
             if b_uid and b_uid not in winner_uids:
                 winner_uids.append(b_uid)
                 side_disp = {"T": "TÀI", "X": "XỈU", "C": "CHẴN", "L": "LẺ"}.get(str(btype).upper(), str(label))
@@ -2258,7 +2401,7 @@ def settle_tx_and_open_cai(data: dict, chat_id) -> None:
         else:
             total_lose += stake
             pot_add += int(stake * 0.05)
-            summary["items"].append(f"❌ <b>{label}</b> ({_fmt_dot(stake)}) ➡️ Thua")
+            summary["entries"].append((bet_code, f"{label}　{_fmt_dot(stake)}", "Thua"))
             if isinstance(u_info, dict):
                 ensure_user_fields(u_info)
                 u_info["lose_streak"] = int(u_info.get("lose_streak", 0)) + 1
@@ -2334,31 +2477,30 @@ def settle_tx_and_open_cai(data: dict, chat_id) -> None:
             continue
         p_user = users.get(p_uid)
         cur_bal = int(p_user.get("balance", 0)) if isinstance(p_user, dict) else 0
-        net_diff = int(p_sum["payout"]) - int(p_sum["stake"])
-        status_title = (
-            f"🎉 <b>THẮNG PHIÊN #{session_id}</b> (+<b>{_fmt_dot(net_diff)}</b>)"
-            if net_diff > 0
-            else (
-                f"⚖️ <b>HÒA VỐN PHIÊN #{session_id}</b>"
-                if net_diff == 0
-                else f"😢 <b>THUA PHIÊN #{session_id}</b> (-<b>{_fmt_dot(abs(net_diff))}</b>)"
+        cur_vip = float(p_user.get("vip_points", 0.0)) if isinstance(p_user, dict) else 0.0
+        payout_total = int(p_sum["payout"])
+        vip_gain_total = round(float(p_sum["vip_gain"]), 2)
+
+        blocks = []
+        for bet_code, bet_line, status_line in p_sum["entries"]:
+            blocks.append(
+                f"Mã cược: <code>{bet_code}</code>\n"
+                f"Đặt cược: <b>{bet_line}</b>\n"
+                f"Kết quả: <b>{dice_str} tổng {total}</b>\n"
+                f"Trạng thái: <b>{status_line}</b>"
             )
-        )
+
         dm_text = (
-            f"{status_title}\n"
-            f"🎲 Kết quả: <code>{dice_str}</code> (<b>{total}</b> - {verdict} {parity})\n"
-            + "\n".join(p_sum["items"])
-            + f"\n💰 Số dư hiện tại: <b>{_fmt_dot(cur_bal)}</b>"
+            "🎉 <b>Kết quả</b>\n\n"
+            f"⚡️ ID：<code>{p_uid}</code>\n\n"
+            f"Sảnh：<b>{TX_BRAND_HEADER} | 🎲🎲🎲 Câu lạc bộ Tài Xỉu</b>\n"
+            f"Kỳ：<b>#{session_id}</b>\n"
+            + "\n".join(blocks)
+            + f"\n\nTổng trả thưởng：<b>{_fmt_dot(payout_total)}</b>\n"
+            f"Ví TK：<b>{_fmt_dot(cur_bal)}</b>\n"
+            f"⭐️ Kỳ này +<b>{_fmt_vip_points(vip_gain_total)}</b> điểm VIP (hiện có <b>{_fmt_vip_points(cur_vip)}</b> điểm)"
         )
-        dm_markup = {
-            "inline_keyboard": [
-                [
-                    {"text": "💳 Nạp tiền", "callback_data": "menu:nap"},
-                    {"text": "🎲 Vào nhóm chơi", "url": GROUP_LINK},
-                ]
-            ]
-        }
-        send_message_markup(int(p_uid), dm_text, dm_markup)
+        send_message(int(p_uid), dm_text)
         time.sleep(0.03)
 
     bot_nap_link = f"https://t.me/{REF_BOT_USERNAME}?start=nap"
@@ -2620,10 +2762,12 @@ def handle_callback(cq: dict, data: dict) -> None:
             rec_amt = int(wd.get("receive", amt))
             if action == "ok":
                 wd["status"] = "approved"
+                cur_bal = 0
                 if isinstance(target_user, dict):
                     ensure_user_fields(target_user)
                     target_user["total_withdraw"] = int(target_user.get("total_withdraw", 0)) + amt
-                    send_message(wd["uid"], f"✅ Đơn rút <code>{code}</code> đã duyệt!")
+                    cur_bal = int(target_user.get("balance", 0))
+                    send_message(wd["uid"], format_withdraw_approved_msg(str(wd.get("uid", "")), cur_bal, wd))
                 save_data(data)
                 send_message(chat_id, f"✅ Đã duyệt rút <code>{code}</code>.")
                 notify_group_withdraw_success(str(wd.get("uid", "")), rec_amt)
@@ -2719,7 +2863,7 @@ def handle_callback(cq: dict, data: dict) -> None:
                 chat_id,
                 f"👑 <b>THÔNG TIN VIP</b>\n"
                 f"• Cấp hiện tại: <b>{user.get('vip_level', 'VIP 1 (Bạc)')}</b>\n"
-                f"• Điểm VIP: <b>{_fmt_dot(user.get('vip_points', 0))}</b>",
+                f"• Điểm VIP: <b>{_fmt_vip_points(user.get('vip_points', 0))}</b>",
             )
             return
 
@@ -3005,21 +3149,23 @@ def _poll_once(data: dict, poll_timeout: int = 25, http_timeout: int = 35) -> bo
             timeout=http_timeout,
         )
         if not r.ok:
+            print(f"[getUpdates] HTTP {r.status_code}: {r.text[:200]}", flush=True)
             return False
         updates = r.json().get("result", [])
-    except Exception:
+    except Exception as exc:
+        print(f"[getUpdates] err: {exc}", flush=True)
         return False
 
     for upd in updates:
         upd_id = int(upd.get("update_id", 0))
-        if upd_id >= offset:
-            data["last_update_id"] = upd_id
-            changed = True
         if "message" in upd:
             handle_message(upd["message"], data)
             changed = True
         elif "callback_query" in upd:
             handle_callback(upd["callback_query"], data)
+            changed = True
+        if upd_id >= offset:
+            data["last_update_id"] = upd_id
             changed = True
 
     return changed
@@ -3053,7 +3199,8 @@ def run_forever() -> None:
         except KeyboardInterrupt:
             save_data(data)
             break
-        except Exception:
+        except Exception as exc:
+            print(f"[run_forever] err: {exc}", flush=True)
             time.sleep(1.0)
 
 
