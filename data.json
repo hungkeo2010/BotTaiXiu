@@ -101,19 +101,15 @@
       }
     ],
     "pot": 500000,
-    "phase": "cai_window",
-    "round_start_ts": 1797727832,
+    "phase": "betting",
+    "round_start_ts": 1797766051,
     "cai_end_ts": 1797745787,
     "cai": null,
-    "lucky_number": 96,
-    "lucky_reward": 12573,
+    "lucky_number": null,
+    "lucky_reward": 0,
     "lucky_claimed_by": [],
     "rig_mode": null,
-    "announced_marks": [
-      40,
-      20,
-      10
-    ]
+    "announced_marks": []
   },
   "deposit_bank": {
     "bin": "970423",
