@@ -8,7 +8,7 @@
   "last_backup_ts": 0,
   "daily_payout_meta": {},
   "tx": {
-    "session": 228090,
+    "session": 228091,
     "bets": [],
     "history": [
       {
@@ -109,12 +109,23 @@
         "total": 9,
         "verdict": "XỈU",
         "parity": "LẺ"
+      },
+      {
+        "session": 228090,
+        "dice": [
+          1,
+          4,
+          3
+        ],
+        "total": 8,
+        "verdict": "XỈU",
+        "parity": "CHẴN"
       }
     ],
     "pot": 500000,
     "phase": "betting",
-    "round_start_ts": 1797769362,
-    "cai_end_ts": 1797769350,
+    "round_start_ts": 1797783491,
+    "cai_end_ts": 1797783484,
     "cai": null,
     "lucky_number": null,
     "lucky_reward": 0,
