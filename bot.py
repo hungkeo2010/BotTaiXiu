@@ -16,7 +16,7 @@ import requests
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "9185495230:AAH35gLjLIRawiGcCDUmEYjt7Aj3l3_u8JU")
 ADMIN_ID = "9218860164"
 GROUP_CHAT_ID = "-1006041498179"
-BCR_GROUP_CHAT_ID = os.environ.get("BCR_GROUP_CHAT_ID", "")
+BCR_GROUP_CHAT_ID = "-1005793021540"
 
 GROUP_LINK = "https://t.me/chatmu88"
 BCR_GROUP_LINK = "https://t.me/mu88bcrchat"
