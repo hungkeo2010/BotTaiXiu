@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 import requests
 
-BOT_TOKEN = os.environ.get("BOT_TOKEN", "9185495230:AAH35gLjLIRawiGcCDUmEYjt7Aj3l3_u8JU")
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "9258297953:AAHRxWuFKZTdqn3jOV8upO0jk_eeX-37nwU")
 ADMIN_ID = "9218860164"
 GROUP_CHAT_ID = "-1006041498179"
 BCR_GROUP_CHAT_ID = "-1005793021540"
@@ -25,7 +25,7 @@ BCR_GROUP_LINK = "https://t.me/mu88bcrchat"
 HISTORY_CHANNEL_LINK = "https://t.me/mu88lichsu"
 CODE_CHANNEL_LINK = "https://t.me/mu88kenhphatcode"
 SUPPORT_LINK = "https://t.me/phatonline1"
-REF_BOT_USERNAME = "mu88room_bot"
+REF_BOT_USERNAME = "mu88taixiu_bot"
 TX_BRAND_HEADER = "Mu88 - Săn Game"
 TX_TRANH_BA_PLAY_URL = os.environ.get("TX_TRANH_BA_PLAY_URL", "").strip()
 BG_IMAGE_URL = os.environ.get("BG_IMAGE_URL", "").strip()
