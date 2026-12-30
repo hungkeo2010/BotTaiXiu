@@ -17,7 +17,7 @@ import requests
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "9258297953:AAHRxWuFKZTdqn3jOV8upO0jk_eeX-37nwU")
 ADMIN_ID = "9218860164"
 ADMIN_IDS = [
-    "7203533386",
+    "1000000",
     "9218860164",  # Thay bang ID Telegram cua admin thu 2
 ]
 
